@@ -1365,3 +1365,39 @@
 
 
     ![GEMM: CPU vs GPU](images/gemm-cpu-vs-gpu.png)
+
+### Day 31
+
+- today i finished chapter 3 of cuda for llms: "naive kernels".
+
+- continuing with the fundamental operations, we have softmax.
+
+- softmax is a normalization method. its goal is to take arbitrary real valued scores (logits) and transform them into probabilities, where each element is between 0 and 1.
+
+- when implementing softmax, you have to be careful when calling `exp` with large values, because this can cause overflow. 
+
+- so you want a softmax that is "numerically stable", a fancy way to say you want a softmax that works... :)
+
+- how do you make softmax numerically stable? find the largest input value, then subtract it from each input before calling `exp`, like this `exp(val - max_val)`. this avoids overflow without changing the final probabilities.
+
+    ![Stable Softmax](images/stable-softmax.png)
+
+- then we have convolutions...
+
+- convolution is a downsampling operation that helps neural networks find patterns in the given data, edges, textures, etc. 
+
+- convolutions come in multiple dimensions: 1d, 2d, 3d, etc.
+
+- the way convolutions work is by sliding a filter (a.k.a. the kernel) across the given input. at each position, you need to compute the dot product between the filter and the region that overlaps with the filter.
+
+    ![Convolution 2D: CPU vs GPU](images/conv2d-cpu-vs-gpu.png)
+
+- finally, we have max pooling. this one is just like a convolution, but instead of computing a dot product, you just take the largest value in each window.
+
+    ![Convolution and Max Pooling](images/conv-vs-max-pooling.png)
+
+- one more thing... if you want to learn more, i recommend trying the leegpu problems: 1d convolution, 2d convolution, 3d convolution, max pooling, and softmax, since those are the most relevant to this chapter. in my 100 days cuda series there are explanations in case you get stuck. 
+
+- try working through each problem before looking at the solution. even if your code is a bit messy, figuring it out yourself helps the ideas stick. then, when you compare your solution with the "real" solution, you can spot simpler ways to do things and understand why they work.
+
+- remmeber... never, never, never let someone spoil a nice problem for you, always try on your own first! that grinding is the best opportunity to take your thinking to the next level. 
