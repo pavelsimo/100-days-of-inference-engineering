@@ -1401,3 +1401,37 @@
 - try working through each problem before looking at the solution. even if your code is a bit messy, figuring it out yourself helps the ideas stick. then, when you compare your solution with the "real" solution, you can spot simpler ways to do things and understand why they work.
 
 - remmeber... never, never, never let someone spoil a nice problem for you, always try on your own first! that grinding is the best opportunity to take your thinking to the next level. 
+
+### Day 32
+
+- today i started chapter 4 of cuda for llms: "training and verifying neural nets in raw cuda".
+
+- from what i can see, this is where the meat of the book starts. this chapter should take a little bit longer since there are a few hands-on exercises. anyway... it does not make sense to speedrun the book!
+
+- since we are going to implement a neural network from scratch in cuda, we need a way to verify that what we implement is correct. the book recommends creating a sample pytorch implementation as baseline.
+
+- this makes a lot of sense, pytorch is battle tested library, if our solution output similar values we can be pretty confident it works.
+
+- so the first part of the chapter is how to implement a multilayer perceptron (mlp) for mnist. 
+
+    ![MNIST MLP](images/mnist-mlp.png)
+
+- mnist if you never heard of is kind of the "hello world" of computer vision, you are given 28 x 28 pixel images with handwritten digits, and the goal is to predict the actual digit it represents (0-9).
+
+- one of the challenges when doing this kind of multi-language implementations is to make sure the different versions can be compare. 
+
+- the book explains that to compare among different implementations, for example pytorch, numpy, c and cuda, we should consider the following:
+
+- first, we replace the default pytorch weight initialization with our own "kaiming he" initialization. this way, all four implementations initialize their weights the same way.
+
+- then we compare the loss curves. the weights won't match exactly because each version uses a different random number generator... even with the same initialization scheme.
+
+- if you're wondering what is kaiming he? it is a weight initialization scheme that helps prevent vanishing and exploding gradients during training. 
+
+- "exploding" here means the gradients get so large that each update changes the weights too much, making training unstable.
+
+    ![Kaiming He initialization](images/kaiming-he-init.png)
+
+- finally, we need a training loop that also tracks how long each part takes: the forward pass, calculating the loss, and computing the gradients...
+
+- alright, let's leave here today... tomorrow we will focus on the implementation. i will try to break down the most important parts of the pytorch baseline implementation.
