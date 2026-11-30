@@ -1502,6 +1502,4 @@
 
 - ah, important... pytorch has `model.eval()`, which puts the network in evaluation mode (for doing inference), and `model.train()`, which puts the model in training mode. see the image below to understand the differences.
 
-- if you would like to check out the code, go to my repo below.
-
     ![train mode vs eval mode](images/pytorch-model-train-vs-model-eval.png)
