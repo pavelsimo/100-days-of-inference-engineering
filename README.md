@@ -1435,3 +1435,73 @@
 - finally, we need a training loop that also tracks how long each part takes: the forward pass, calculating the loss, and computing the gradients...
 
 - alright, let's leave here today... tomorrow we will focus on the implementation. i will try to break down the most important parts of the pytorch baseline implementation.
+
+### Day 33
+
+- today i continue with chapter 4 of cuda for llms: "training and verifying neural nets in raw cuda".
+
+- the main focus today was the python baseline implementation.
+
+- i followed the code in the book, and since i wanted to learn a bit from what was written, i rewrote it by hand. 
+
+- this is a bit waste of time... but doing that you're forced to pay more attention when writing each line.
+
+- nevertheless, a lot of what is in there is boiler plate... once you write once is pretty much the same each time.
+
+- [the script](books/cuda_llms/4_mnist/py/v1.py) has four main parts: load data, build the model, train, and evaluate.
+
+    ![MNIST Training](images/mnist-training.png)
+
+- so the sequence of steps goes as follow:
+
+- first, we load the mnist images and labels. the book provided a [script](books/cuda_llms/4_mnist/py/v0.py) to download a dataset of 10,000 images.
+
+- we don't use the image as they are we first normalize them using the following code:
+
+    ```python
+    mean, std = 0.1307, 0.3081
+    X_train = (X_train - mean) / std
+    X_test = (X_test - mean) / std
+    ```
+
+- so here subtracting the mean centers the pixel values around zero, and dividing by the std dev. puts them on a "nice" scale. this helps keep training stable...
+
+    ![MNIST Normalize](images/mnist-normalize.png)
+
+
+- second, we build the mlp. we take each 28 x 28 image and flatten it into 784 pixel values. these go through a hidden layer with 128 neurons, then relu... and finally an output layer that gives us 10 scores, one for each digit.
+
+    ```python
+    class MLP(nn.Module):
+        
+        def __init__(self, in_features, hidden_features, num_classes):
+            super(MLP, self).__init__()
+            self.fc1 = nn.Linear(in_features, hidden_features)
+            self.relu = nn.ReLU()
+            self.fc2 = nn.Linear(hidden_features, num_classes)
+
+        def forward(self, x):
+            x = x.reshape(x.shape[0], 28 * 28)
+            x = self.fc1(x)
+            x = self.relu(x)
+            x = self.fc2(x)
+            return x
+    ```
+
+- third, we implement the training loop to calculate the loss for each batch. 
+
+- we use the sgd optimizer to update the weights, with a learning rate of 0.01.
+
+- in case you don't know, sgd (stochastic gradient descent) uses the gradients to nudge the weights in a direction that should reduce the loss. the learning rate, 0.01 here, controls how big each step is.
+
+    ```python
+    optimizer = optim.SGD(model.parameters(), lr=learning_rate)
+    ```
+
+- finally, we check the model on the test images with gradients turned off. this is because we don't need to run the backward pass for making predictions... the highest score gives us the predicted digit, which we compare with the label to calculate accuracy.
+
+- ah, important... pytorch has `model.eval()`, which puts the network in evaluation mode (for doing inference), and `model.train()`, which puts the model in training mode. see the image below to understand the differences.
+
+- if you would like to check out the code, go to my repo below.
+
+    ![train mode vs eval mode](images/pytorch-model-train-vs-model-eval.png)
