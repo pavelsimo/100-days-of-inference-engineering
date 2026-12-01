@@ -1438,7 +1438,7 @@
 
 ### Day 33
 
-- today i continue with chapter 4 of cuda for llms: "training and verifying neural nets in raw cuda".
+- today we continue with chapter 4 of cuda for llms: "training and verifying neural nets in raw cuda".
 
 - the main focus today was the python baseline implementation.
 
@@ -1503,3 +1503,51 @@
 - ah, important... pytorch has `model.eval()`, which puts the network in evaluation mode (for doing inference), and `model.train()`, which puts the model in training mode. see the image below to understand the differences.
 
     ![train mode vs eval mode](images/pytorch-model-train-vs-model-eval.png)
+
+### Day 34
+
+- today we continue with chapter 4 of cuda for llms: "training and verifying neural nets in raw cuda".
+
+- so now that we have a python baseline implementation, we're ready for the next part backpropagation.
+
+- but... before diving in backpropagation, let's make sure the neural network basics are clear.
+
+- let's imagine for a second a graph with nodes and edges. if you have trouble to imagining it... all good, see image below :)
+
+- the network neurons are the nodes. this includes the input, the hidden state, and the output vector.
+
+- the weight matrices are the edges of that graph. why is that the case? you can think of a matrix as a mapping between rows and columns: each cell is a weight connecting two neurons.
+
+- how about activations? those are usually nonlinear functions applied to each neuron element by element. they are usually applied to the hidden states (intermediate nodes) to stop stacked layers from collapsing into a single linear layer.
+
+- for a multilayer perceptron, when we say it has two layers, that means it has two weight matrices (w1, w2).
+
+    ![Network Anatomy](images/network-anatomy.png)
+
+- ok... so now that we know how a network is put together, how do we figure out which weights to change? that's where backpropagation comes in.
+
+- backpropagation is a elegant application of the calculus chain rule. 
+
+- the chain rule let us calculate how any given weight affects the final loss by "propagating" the gradient backward. 
+
+- backpropagation is basically how a neural network assigns blame for a bad guess... 
+
+- starting from the final error, the loss, it works "backward" layer by layer, using the values it saved on the way forward, to figure out exactly which way to nudge every weight so next time around the model can make better guesses.
+
+    ![Forward, Backward, Update](images/forward-backward-update.png)
+
+- for example in `z = 2*w1 + 3*w2 + 1`, `dz/dw1 = 2` tells us how `z` changes when only w1 changes. basically, if we increase `w1` by `1`, `z` goes up by `2`, assuming `w2` stays the same.
+
+- our multilayer perceptron (mlp) it uses two linear layers, a linear layer is of the form `Y = XW + B`, for those kind of layers the gradients are given by formulas below, we can use those to calculate our backward pass.
+
+    ```python
+    dL/dW = X^T @ (dL/dY)
+    dL/db = sum(dL/dY, axis=0)
+    dL/dX = (dL/dY) @ W^T
+    ```
+
+- finally, during training is really important to monitor the "magnitude" of your gradients. 
+
+- if they become really big (exploding) or really small (vanishing), they can "mess up" the learning process. you can do this with code, makes a lot of sense to check as training progress.
+
+- this is fine for today, we're not done with backpropagation... we will continue tomorrow, stay around!
