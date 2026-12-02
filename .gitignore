@@ -1,2 +1,8 @@
 # Generated GitHub Pages site (built by scripts/build_site.py).
 _site/
+
+# Python virtual environment
+.venv/
+
+# Data directory for CUDA LLMs
+books/cuda_llms/4_mnist/py/data

@@ -1551,3 +1551,81 @@
 - if they become really big (exploding) or really small (vanishing), they can "mess up" the learning process. you can do this with code, makes a lot of sense to check as training progress.
 
 - this is fine for today, we're not done with backpropagation... we will continue tomorrow, stay around!
+
+### Day 35
+
+- today we continue with chapter 4 of cuda for llms: "training and verifying neural nets in raw cuda".
+
+- on day 33 we implemented a multilayer perceptron (mlp) using pytorch.
+
+- this is mostly fine, but... pytorch autograd magic takes care of a lot code for us, normally this is great, but for "deep" learning this is not ideal.
+
+- i'll walk you through a few interesting parts of the numpy implementation. for the full code, check my repo below or the book cuda for llms.
+
+- if you're a pytorch sage, this line is probably familiar to you. this one was a bit cryptic, so i had to do my homework :)
+
+    ```python
+    # (10000, 784) -> (10000, 1, 28, 28)
+    X_train = X_train.reshape(-1, 1, 28, 28)
+    ```
+
+- this reshapes our training set from `(10000, 784)` to `(10000, 1, 28, 28)`. that is 10,000 images, each with one channel and 28x28 pixels. the -1 here means numpy figure out the number missing...
+
+    ![reshape](images/reshape.png)
+
+- just like with pytorch, we use kaiming he weight initialization:
+
+    ```python
+    def initialize_weights(input_size, output_size):
+        # fan_in  - input_size
+        # fan_out - output_size
+        scale = np.sqrt(6.0 / input_size)
+        return (np.random.rand(input_size, output_size) * 2.0 - 1.0) * scale
+    ```
+
+- here `np.random.rand` gives us random values between [0, 1]. we double them and subtract one to get values between [-1, 1], then we multiply by `scale`, which depends on how many input neurons we have (a.k.a. `fan_in`).
+
+    ![fan-in and fan-out](images/fan-in-fan-out.png)
+
+- another block of code that caught my eye was the numpy softmax (logits -> probs) implementation:
+
+    ```python
+    def softmax(x):
+        exp_x = np.exp(x - np.max(x, axis=1, keepdims=True))
+        return exp_x / np.sum(exp_x, axis=1, keepdims=True)
+    ```
+
+- with `axis=1` we reduce across the columns of each row. note that we also avoid overflow by subtracting the row max.
+
+- `keepdims=True` keeps the result as a column so numpy can apply the broadcast correctly. for example we will get a shape `(3, 1)`, instead of something like `(3,)`.
+
+    ![Numpy Axis](images/axis-0-and-axis-1.png)
+
+- this line looks really "innocent" but numpy is doing a lot for you...
+
+    ```python
+    def linear_forward(x, weights, bias):
+        return x @ weights + bias
+    ```
+
+- here `@` multiplies the matrices `x` and `weights` and `+` adds the bias.
+
+- finally, we have the linear backward pass, where we use the chain rule to calculate three gradients: `grad_weights`, `grad_bias`, and `grad_input`.
+
+    ```python
+    def linear_backward(grad_output, x, weights):
+        # dL/dW = X^T @ dL/dY
+        grad_weights = x.T @ grad_output
+
+        # dL/db = sum(dL/dY) across the batch
+        grad_bias = np.sum(grad_output, axis=0, keepdims=True)
+
+        # dL/dX = dL/dY @ W^T
+        grad_input = grad_output @ weights.T
+
+        return grad_input, grad_weights, grad_bias
+    ```
+
+- here the `.T` is the numpy way of getting the transpose of a matrix.
+
+    ![Backward Pass Linear Layer](images/backward-pass-of-linear-layer.png)

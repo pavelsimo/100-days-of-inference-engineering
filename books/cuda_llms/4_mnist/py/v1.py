@@ -1,11 +1,14 @@
 import math
 import time
+from pathlib import Path
 
 import numpy as np
 import torch
 import torch.nn as nn
 import torch.optim as optim
 
+
+DATA_DIR = Path(__file__).resolve().parent / 'data'
 
 TRAIN_SIZE = 10000
 epochs = 10
@@ -14,10 +17,10 @@ batch_size = 8
 
 torch.set_float32_matmul_precision('high')
 
-X_train_np = np.fromfile("data/X_train.bin", dtype=np.float32).reshape(-1, 784)
-y_train_np = np.fromfile("data/y_train.bin", dtype=np.int32)
-X_test_np = np.fromfile("data/X_test.bin", dtype=np.float32).reshape(-1, 784)
-y_test_np = np.fromfile("data/y_test.bin", dtype=np.int32)
+X_train_np = np.fromfile(DATA_DIR / "X_train.bin", dtype=np.float32).reshape(-1, 784)
+y_train_np = np.fromfile(DATA_DIR / "y_train.bin", dtype=np.int32)
+X_test_np = np.fromfile(DATA_DIR / "X_test.bin", dtype=np.float32).reshape(-1, 784)
+y_test_np = np.fromfile(DATA_DIR / "y_test.bin", dtype=np.int32)
 
 mean, std = 0.1307, 0.3081
 X_train_np = (X_train_np - mean) / std
@@ -130,12 +133,16 @@ if __name__ == "__main__":
     
     total_end = time.time()
     timing_stats['total_time'] = total_end - total_start
-    print(f"Total Training Time: {timing_stats['total_time']:.2f} seconds")
 
-    print("Detailed Breakdown of Timing Stats:")
-    for key, value in timing_stats.items():
-        print(f"{key}: {value:.2f} seconds")
-    
-    print("Finished Training")
+    print("\n=== PYTORCH IMPLEMENTATION TIMING BREAKDOWN ===")
+    print(f"Total training time: {timing_stats['total_time']:.1f} seconds\n")
+
+    print("Detailed Breakdown:")
+    print(f"  Data loading:     {timing_stats['data_loading']:6.3f}s ({100.0 * timing_stats['data_loading'] / timing_stats['total_time']:5.1f}%)")
+    print(f"  Forward pass:     {timing_stats['forward']:6.3f}s ({100.0 * timing_stats['forward'] / timing_stats['total_time']:5.1f}%)")
+    print(f"  Backward pass:    {timing_stats['backward']:6.3f}s ({100.0 * timing_stats['backward'] / timing_stats['total_time']:5.1f}%)")
+    print(f"  Weight updates:   {timing_stats['weight_updates']:6.3f}s ({100.0 * timing_stats['weight_updates'] / timing_stats['total_time']:5.1f}%)")
+
+    print("Training completed!")
 
     evaluate(model, test_data, test_labels)
