@@ -1448,13 +1448,13 @@
 
 - nevertheless, a lot of what is in there is boiler plate... once you write once is pretty much the same each time.
 
-- [the script](books/cuda_llms/4_mnist/py/v1.py) has four main parts: load data, build the model, train, and evaluate.
+- [the script](books/cuda_llms/4_mnist/v1.py) has four main parts: load data, build the model, train, and evaluate.
 
     ![MNIST Training](images/mnist-training.png)
 
 - so the sequence of steps goes as follow:
 
-- first, we load the mnist images and labels. the book provided a [script](books/cuda_llms/4_mnist/py/v0.py) to download a dataset of 10,000 images.
+- first, we load the mnist images and labels. the book provided a [script](books/cuda_llms/4_mnist/v0.py) to download a dataset of 10,000 images.
 
 - we don't use the image as they are we first normalize them using the following code:
 
@@ -1629,3 +1629,117 @@
 - here the `.T` is the numpy way of getting the transpose of a matrix.
 
     ![Backward Pass Linear Layer](images/backward-pass-of-linear-layer.png)
+
+### Day 36
+
+- today we continue with chapter 4 of cuda for llms: "training and verifying neural nets in raw cuda".
+
+- this time we're going over the c implementation of mnist. for some reason, c is easier to read for me. it's probably because it's one of the first languages i learned, so it feels like home...
+
+- one cool thing of c is that is difficult to do "magic" there is no operation overloading so thinks looks as they are not more, no less. is both a blessing and a curse... 
+
+    ![C MNIST](images/c-mnist.png)
+
+- so for the c version, we have no classes, but structs and method calls. the mlp is defined as follows:
+
+    ```c
+    typedef struct {
+        float *weights1;
+        float *weights2;
+        float *bias1;
+        float *bias2;
+        float *grad_weights1;
+        float *grad_weights2;
+        float *grad_bias1;
+        float *grad_bias2;
+    } MLP;
+    ```
+- we allocate memory for the neural network with `malloc`, and hopefully remember to call `free` afterwards...
+
+    ```c
+    nn->weights1 = malloc(INPUT_SIZE * HIDDEN_SIZE * sizeof(float));
+    nn->weights2 = malloc(HIDDEN_SIZE * OUTPUT_SIZE * sizeof(float));
+    nn->bias1 = malloc(HIDDEN_SIZE * sizeof(float));
+    nn->bias2 = malloc(OUTPUT_SIZE * sizeof(float));
+    nn->grad_weights1 = malloc(INPUT_SIZE * HIDDEN_SIZE * sizeof(float));
+    nn->grad_weights2 = malloc(HIDDEN_SIZE * OUTPUT_SIZE * sizeof(float));
+    nn->grad_bias1 = malloc(HIDDEN_SIZE * sizeof(float));
+    nn->grad_bias2 = malloc(OUTPUT_SIZE * sizeof(float));
+    ```
+
+- loading the data requires a bit more work, since there aren't convenient methods. so first, we open a file descriptor with `fopen` and then read it with `fread`:
+
+    ```c
+    void load_data(const char *filename, float *data, int size) {
+        FILE *file = fopen(filename, "rb");
+        if (!file) {
+            fprintf(stderr, "Error opening file: %s\n", filename);
+            exit(1);
+        }
+        
+        size_t read_size = fread(data, sizeof(float), size, file);
+        if (read_size != size) {
+            fprintf(stderr, "Error reading file: %s\n", filename);
+            exit(1);
+        }
+        fclose(file);
+    }
+    ```
+
+- we initialize the weights as we did yesterday with kaiming he weight initialization, now instead to get that range between [0, 1] we use the expression `rand() / RAND_MAX`.
+
+    ```c
+    void initialize_weights(float *weights, int input_size, int output_size) {
+        float scale = sqrtf(6.0f / input_size);
+        for (int i = 0; i < input_size * output_size; i++) {
+            weights[i] = scale * ((float)rand() / RAND_MAX * 2.0f - 1.0f);
+        }
+    }
+    ```
+
+- if you compare it with the two-line softmax in numpy, the c version is quite verbose. this is because we don't have those "fancy" vectorized expressions here, and we have to grind through loops... we're also including the batching dim. in the code: 
+
+    ```c
+    void softmax(float *x, int batch_size, int size) {
+        for (int b = 0; b < batch_size; ++b) {
+            // find the row max
+            float max_val = x[b * size];
+            for (int i = 1; i < size; ++i) {
+                if (x[b * size + i] > max_val) {
+                    max_val = x[b * size + i];
+                }
+            }
+            // subtract the max, stability!
+            float sum = 0.0f;
+            for (int i = 0; i < size; ++i) {
+                x[b * size + i] = expf(x[b * size + i] - max_val);
+                sum += x[b * size + i];
+            }
+            // divide by the sum to get probs.
+            for (int i = 0; i < size; ++i) {
+                x[b * size + i] = fmaxf(x[b * size + i] / sum, 1e-7f);
+            }
+        }
+    }
+    ```
+
+- if you look at the code, you may notice there are three matmul functions, one for each transpose variation. we could have avoided this by using c++ templates. we could use one template and choose which input to transpose at compile time. so instead of this:
+
+    ```c
+    void matmul_a_b(...)  // A @ B
+    void matmul_a_bt(...) // A @ B^T
+    void matmul_at_b(...) // A^T @ B
+    ```
+
+- something like this: if `t_a` is true, we do all the transpose logic. similarly if `t_b` is true:
+
+    ```cpp
+    template <bool t_a = false, bool t_b = false>
+    void matmul(...)
+    ```
+
+    ![Matmul Template](images/matmul-template.png)
+
+- finally, on my machine, the c version took 19 seconds to train on the cpu, while pytorch took just 2 seconds on the gpu. pretty big difference.
+
+- tomorrow we will continue with the cuda version, stay around! :)
