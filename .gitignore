@@ -5,4 +5,4 @@ _site/
 .venv/
 
 # Data directory for CUDA LLMs
-books/cuda_llms/4_mnist/py/data
+books/cuda_llms/4_mnist/data
