@@ -1743,3 +1743,40 @@
 - finally, on my machine, the c version took 19 seconds to train on the cpu, while pytorch took just 2 seconds on the gpu. pretty big difference.
 
 - tomorrow we will continue with the cuda version, stay around! :)
+
+### Day 37
+
+- today we continue with chapter 4 of cuda for llms: "training and verifying neural nets in raw cuda". 
+
+- the focus today is the [cuda implementation](books/cuda_llms/4_mnist/v3.c) of mnist.
+
+- since yesterday we implemented the c version. this time around we only need to translate the cpu functions to cuda kernels.
+
+- the book is keeping the kernels naive for now, so for a lot of the them it was enough to replace for-loops with global ids, like the one below:
+
+    ```c
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    ```
+- if we were doing optimized kernels, this probably would not be the case, since optimized cuda often looks quite different from a cpu implementation.
+
+- to give you a sense of how the cuda solution looks, i created an image that shows the code organization.
+
+    ![How the CUDA MLP code is organized?](images/how-the-cuda-mlp-code-is-organized.png)
+
+- one of the challenges with this implementation is that you have to move memory around. for example, the weights are initialized on the cpu, because rand() is a c library function that only exists on the host. once that is done, we move them to the gpu using cudaMemcpy (host -> device).
+
+- it is interesting to see what memory lives where, so for instance the neural network layers they need to fit in the gpu vram, so those are copied to the device memory, but the data is never copied in one go, instead is copy over by batches, processed in the gpu and then send back to the cpu, and so on.
+
+    ![Where does the memory live?](images/cuda-mlp-where-does-memory-live.png)
+
+- one thing to note in this implementation is we have a lot of kernel launches, remember this is a naive approach... an optimization for the future is to merge as many kernels as we can in a "big fat" kernel.
+
+    ![CUDA MNIST Kernel Launches](images/cuda-mnist-kernel-launches-in-one-training-step.png)
+
+- perfomance-wise this implementation is way faster than the cpu we showed yesterday. on my machine it ran in about 2 seconds, while the cpu version took 19 seconds.
+
+- finally, cuda calls return an error code that is probably not a good idea to ignore... the `CUDA_CHECK` macro wraps each cuda call and if something goes wrong, prints the file, line number and error message:
+
+    ```c
+    CUDA_CHECK(cudaMalloc(&nn->weights1, INPUT_SIZE * HIDDEN_SIZE * sizeof(float)));
+    ```

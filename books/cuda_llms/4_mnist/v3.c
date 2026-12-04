@@ -13,6 +13,10 @@
 #define TRAIN_SIZE 10000
 #define TEST_SIZE 10000
 
+// ============================================================================
+// Types and utilities
+// ============================================================================
+
 typedef struct {
     double data_loading;
     double fwd_matmul1;
@@ -32,10 +36,6 @@ typedef struct {
     double total_time;
 } TimingStats;
 
-double get_time_diff(struct timespec start, struct timespec end) {
-    return (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) / 1e9;
-}
-
 typedef struct {
     float *weights1;
     float *weights2;
@@ -46,6 +46,14 @@ typedef struct {
     float *grad_bias1;
     float *grad_bias2;
 } MLP;
+
+double get_time_diff(struct timespec start, struct timespec end) {
+    return (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) / 1e9;
+}
+
+// ============================================================================
+// Data loading
+// ============================================================================
 
 void load_data(const char *filename, float *data, int size) {
     FILE *file = fopen(filename, "rb");
@@ -77,24 +85,64 @@ void load_labels(const char* filename, int *labels, int size) {
     fclose(file);
 }
 
-void initialize_weights(float *weights, int input_size, int output_size) {
-    float scale = sqrtf(6.0f / input_size);
-    for (int i = 0; i < input_size * output_size; i++) {
-        weights[i] = scale * ((float)rand() / RAND_MAX * 2.0f - 1.0f);
-    }
-}
-
-void initialize_bias(float *bias, int size) {
-    for (int i = 0; i < size; ++i) {
-        bias[i] = 0.0f;
-    }
-}
-
 void normalize_data(float *data, int size) {  
     const float mean = 0.1307f;
     const float std = 0.3081f;
     for (int i = 0; i < size; ++i) {
         data[i] = (data[i] - mean) / std;
+    }
+}
+
+// ============================================================================
+// Kernels: forward
+// ============================================================================
+
+void matmul_a_b_kernel(float *A, float *B, float *C, int m, int n, int k) {
+    for (int i = 0; i < m; ++i) {
+        for (int j = 0; j < k; ++j) {
+            C[i * k + j] = 0.0f;
+            for (int p = 0; p < n; ++p) {
+                C[i * k + j] += A[i * n + p] * B[p * k + j];
+            }
+        }
+    }
+}
+
+void matmul_a_bt_kernel(float *A, float *B, float *C, int m, int n, int k) {
+    for (int i = 0; i < m; i++) {
+        for (int j = 0; j < k; j++) {
+            C[i * k + j] = 0.0f;
+            for (int l = 0; l < n; l++) {
+                C[i * k + j] += A[i * n + l] * B[j * n + l];
+            }
+        }
+    }
+}
+
+void matmul_at_b_kernel(float *A, float *B, float *C, int m, int n, int k) {
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < k; j++) {
+            C[i * k + j] = 0.0f;
+            for (int l = 0; l < m; l++) {
+                C[i * k + j] += A[l * n + i] * B[l * k + j];
+            }
+        }
+    }
+}
+
+void bias_forward_kernel(float *x, float *bias, int batch_size, int size) {
+    for (int b = 0; b < batch_size; ++b) {
+        for (int i = 0; i < size; ++i) {
+            x[b * size + i] += bias[i];
+        }
+    }
+}
+
+void relu_forward_kernel(float *x, int size) {
+    for (int i = 0; i < size; ++i) {
+        if (x[i] < 0.0f) {
+            x[i] = 0.0f;
+        }
     }
 }
 
@@ -117,121 +165,12 @@ void softmax(float *x, int batch_size, int size) {
     }
 }
 
-void matmul_a_b(float *A, float *B, float *C, int m, int n, int k) {
-    for (int i = 0; i < m; ++i) {
-        for (int j = 0; j < k; ++j) {
-            C[i * k + j] = 0.0f;
-            for (int p = 0; p < n; ++p) {
-                C[i * k + j] += A[i * n + p] * B[p * k + j];
-            }
-        }
-    }
-}
-
-void matmul_a_bt(float *A, float *B, float *C, int m, int n, int k) {
-    for (int i = 0; i < m; i++) {
-        for (int j = 0; j < k; j++) {
-            C[i * k + j] = 0.0f;
-            for (int l = 0; l < n; l++) {
-                C[i * k + j] += A[i * n + l] * B[j * n + l];
-            }
-        }
-    }
-}
-
-void matmul_at_b(float *A, float *B, float *C, int m, int n, int k) {
-    for (int i = 0; i < n; i++) {
-        for (int j = 0; j < k; j++) {
-            C[i * k + j] = 0.0f;
-            for (int l = 0; l < m; l++) {
-                C[i * k + j] += A[l * n + i] * B[l * k + j];
-            }
-        }
-    }
-}
-
-void relu_forward(float *x, int size) {
-    for (int i = 0; i < size; ++i) {
-        if (x[i] < 0.0f) {
-            x[i] = 0.0f;
-        }
-    }
-}
-
-void bias_forward(float *x, float *bias, int batch_size, int size) {
-    for (int b = 0; b < batch_size; ++b) {
-        for (int i = 0; i < size; ++i) {
-            x[b * size + i] += bias[i];
-        }
-    }
-}
-
-void forward_timed(MLP *nn, float *input, float *hidden, float *output, int batch_size, TimingStats *stats) {
-
-    struct timespec start, end;
-    
-    // input -> hidden
-    clock_gettime(CLOCK_MONOTONIC, &start);
-    matmul_a_b(input, nn->weights1, hidden, batch_size, INPUT_SIZE, HIDDEN_SIZE);
-    clock_gettime(CLOCK_MONOTONIC, &end);
-    stats->fwd_matmul1 += get_time_diff(start, end);
-    
-    // + bias
-    clock_gettime(CLOCK_MONOTONIC, &start);
-    bias_forward(hidden, nn->bias1, batch_size, HIDDEN_SIZE);
-    clock_gettime(CLOCK_MONOTONIC, &end);
-    stats->fwd_bias1 += get_time_diff(start, end);
-    
-    // relu
-    clock_gettime(CLOCK_MONOTONIC, &start);
-    relu_forward(hidden, batch_size * HIDDEN_SIZE);
-    clock_gettime(CLOCK_MONOTONIC, &end);
-    stats->fwd_relu += get_time_diff(start, end);
-
-    // hidden -> output
-    clock_gettime(CLOCK_MONOTONIC, &start);
-    matmul_a_b(hidden, nn->weights2, output, batch_size, HIDDEN_SIZE, OUTPUT_SIZE);
-    clock_gettime(CLOCK_MONOTONIC, &end);
-    stats->fwd_matmul2 += get_time_diff(start, end);
-
-    // + bias
-    clock_gettime(CLOCK_MONOTONIC, &start);
-    bias_forward(output, nn->bias2, batch_size, OUTPUT_SIZE);
-    clock_gettime(CLOCK_MONOTONIC, &end);
-    stats->fwd_bias2 += get_time_diff(start, end);
-    
-    // softmax
-    clock_gettime(CLOCK_MONOTONIC, &start);
-    softmax(output, batch_size, OUTPUT_SIZE);
-    clock_gettime(CLOCK_MONOTONIC, &end);
-    stats->fwd_softmax += get_time_diff(start, end);
-}
-
-float cross_entropy_loss(float *output, int *labels, int batch_size) {
-    float total_loss = 0.0f;
-    for (int b = 0; b < batch_size; ++b) {
-        total_loss += -logf(fmaxf(output[b * OUTPUT_SIZE + labels[b]], 1e-7f));
-    }
-    return total_loss / batch_size;
-}
+// ============================================================================
+// Kernels: backward
+// ============================================================================
 
 void zero_grad(float *grad, int size) {
     memset(grad, 0, size * sizeof(float));
-}
-
-void relu_backward(float *grad, float *x, int size) {
-    for (int i = 0; i < size; ++i) {
-        grad[i] *= (x[i] > 0.0f);
-    }
-}
-
-void bias_backward(float *grad_bias, float *grad, int batch_size, int size) {
-    for (int i = 0; i < size; ++i) {
-        grad_bias[i] = 0.0f;
-        for (int b = 0; b < batch_size; ++b) {
-            grad_bias[i] += grad[b * size + i];
-        }
-    }
 }
 
 void compute_output_gradients(float *grad_output, float *output, int *labels, int batch_size) {
@@ -245,6 +184,21 @@ void compute_output_gradients(float *grad_output, float *output, int *labels, in
 
     for (int i = 0; i < batch_size * OUTPUT_SIZE; i++) {
         grad_output[i] /= batch_size;
+    }
+}
+
+void relu_backward_kernel(float *grad, float *x, int size) {
+    for (int i = 0; i < size; ++i) {
+        grad[i] *= (x[i] > 0.0f);
+    }
+}
+
+void bias_backward_kernel(float *grad_bias, float *grad, int batch_size, int size) {
+    for (int i = 0; i < size; ++i) {
+        grad_bias[i] = 0.0f;
+        for (int b = 0; b < batch_size; ++b) {
+            grad_bias[i] += grad[b * size + i];
+        }
     }
 }
 
@@ -263,6 +217,95 @@ void update_gradients(float *grad_weights, float *grad_bias, float *grad_layer, 
     }
 }
 
+// ============================================================================
+// Network initialization
+// ============================================================================
+
+void initialize_weights(float *weights, int input_size, int output_size) {
+    float scale = sqrtf(6.0f / input_size);
+    for (int i = 0; i < input_size * output_size; i++) {
+        weights[i] = scale * ((float)rand() / RAND_MAX * 2.0f - 1.0f);
+    }
+}
+
+void initialize_bias(float *bias, int size) {
+    for (int i = 0; i < size; ++i) {
+        bias[i] = 0.0f;
+    }
+}
+
+void initialize_random_weights(MLP *nn) {
+    initialize_weights(nn->weights1, INPUT_SIZE, HIDDEN_SIZE);
+    initialize_weights(nn->weights2, HIDDEN_SIZE, OUTPUT_SIZE);
+    initialize_bias(nn->bias1, HIDDEN_SIZE);
+    initialize_bias(nn->bias2, OUTPUT_SIZE);
+}
+
+void initialize_neural_network(MLP *nn) {
+    nn->weights1 = malloc(INPUT_SIZE * HIDDEN_SIZE * sizeof(float));
+    nn->weights2 = malloc(HIDDEN_SIZE * OUTPUT_SIZE * sizeof(float));
+    nn->bias1 = malloc(HIDDEN_SIZE * sizeof(float));
+    nn->bias2 = malloc(OUTPUT_SIZE * sizeof(float));
+    nn->grad_weights1 = malloc(INPUT_SIZE * HIDDEN_SIZE * sizeof(float));
+    nn->grad_weights2 = malloc(HIDDEN_SIZE * OUTPUT_SIZE * sizeof(float));
+    nn->grad_bias1 = malloc(HIDDEN_SIZE * sizeof(float));
+    nn->grad_bias2 = malloc(OUTPUT_SIZE * sizeof(float));
+
+    initialize_random_weights(nn);
+}
+
+// ============================================================================
+// Forward pass, loss, backward pass, weight update
+// ============================================================================
+
+void forward_timed(MLP *nn, float *input, float *hidden, float *output, int batch_size, TimingStats *stats) {
+
+    struct timespec start, end;
+    
+    // input -> hidden
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    matmul_a_b_kernel(input, nn->weights1, hidden, batch_size, INPUT_SIZE, HIDDEN_SIZE);
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    stats->fwd_matmul1 += get_time_diff(start, end);
+    
+    // + bias
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    bias_forward_kernel(hidden, nn->bias1, batch_size, HIDDEN_SIZE);
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    stats->fwd_bias1 += get_time_diff(start, end);
+    
+    // relu
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    relu_forward_kernel(hidden, batch_size * HIDDEN_SIZE);
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    stats->fwd_relu += get_time_diff(start, end);
+
+    // hidden -> output
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    matmul_a_b_kernel(hidden, nn->weights2, output, batch_size, HIDDEN_SIZE, OUTPUT_SIZE);
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    stats->fwd_matmul2 += get_time_diff(start, end);
+
+    // + bias
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    bias_forward_kernel(output, nn->bias2, batch_size, OUTPUT_SIZE);
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    stats->fwd_bias2 += get_time_diff(start, end);
+    
+    // softmax
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    softmax(output, batch_size, OUTPUT_SIZE);
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    stats->fwd_softmax += get_time_diff(start, end);
+}
+
+float cross_entropy_loss(float *output, int *labels, int batch_size) {
+    float total_loss = 0.0f;
+    for (int b = 0; b < batch_size; ++b) {
+        total_loss += -logf(fmaxf(output[b * OUTPUT_SIZE + labels[b]], 1e-7f));
+    }
+    return total_loss / batch_size;
+}
 
 void backward_timed(MLP *nn, float *input, float *hidden, float *output, int *labels, int batch_size, TimingStats *stats) {
     
@@ -283,19 +326,19 @@ void backward_timed(MLP *nn, float *input, float *hidden, float *output, int *la
 
     // grad weights2 = hidden^T * grad_output
     clock_gettime(CLOCK_MONOTONIC, &start);
-    matmul_at_b(hidden, grad_output, nn->grad_weights2, batch_size, HIDDEN_SIZE, OUTPUT_SIZE);
+    matmul_at_b_kernel(hidden, grad_output, nn->grad_weights2, batch_size, HIDDEN_SIZE, OUTPUT_SIZE);
     clock_gettime(CLOCK_MONOTONIC, &end);
     stats->bwd_matmul2 += get_time_diff(start, end);
 
     // grad bias2
     clock_gettime(CLOCK_MONOTONIC, &start);
-    bias_backward(nn->grad_bias2, grad_output, batch_size, OUTPUT_SIZE);
+    bias_backward_kernel(nn->grad_bias2, grad_output, batch_size, OUTPUT_SIZE);
     clock_gettime(CLOCK_MONOTONIC, &end);
     stats->bwd_bias2 += get_time_diff(start, end);
 
     // output -> hidden: grad_output * weights2^T (not timed)
     float *dX2 = malloc(batch_size * HIDDEN_SIZE * sizeof(float));
-    matmul_a_bt(grad_output, nn->weights2, dX2, batch_size, OUTPUT_SIZE, HIDDEN_SIZE);
+    matmul_a_bt_kernel(grad_output, nn->weights2, dX2, batch_size, OUTPUT_SIZE, HIDDEN_SIZE);
 
     // relu
     clock_gettime(CLOCK_MONOTONIC, &start);
@@ -308,13 +351,13 @@ void backward_timed(MLP *nn, float *input, float *hidden, float *output, int *la
     
     // grad weights1 = input^T * d_ReLU_out
     clock_gettime(CLOCK_MONOTONIC, &start);
-    matmul_at_b(input, d_ReLU_out, nn->grad_weights1, batch_size, INPUT_SIZE, HIDDEN_SIZE);
+    matmul_at_b_kernel(input, d_ReLU_out, nn->grad_weights1, batch_size, INPUT_SIZE, HIDDEN_SIZE);
     clock_gettime(CLOCK_MONOTONIC, &end);
     stats->bwd_matmul1 += get_time_diff(start, end);
 
     // grad bias1
     clock_gettime(CLOCK_MONOTONIC, &start);
-    bias_backward(nn->grad_bias1, d_ReLU_out, batch_size, HIDDEN_SIZE);
+    bias_backward_kernel(nn->grad_bias1, d_ReLU_out, batch_size, HIDDEN_SIZE);
     clock_gettime(CLOCK_MONOTONIC, &end);
     stats->bwd_bias1 += get_time_diff(start, end);
 
@@ -347,6 +390,10 @@ void update_weights_timed(MLP *nn, TimingStats *stats) {
     clock_gettime(CLOCK_MONOTONIC, &end);
     stats->weight_updates += get_time_diff(start, end);
 }
+
+// ============================================================================
+// Training loop and entry point
+// ============================================================================
 
 void train_timed(MLP *nn, float *X_train, int *y_train) {
     float *hidden = malloc(BATCH_SIZE * HIDDEN_SIZE * sizeof(float));
@@ -406,26 +453,6 @@ void train_timed(MLP *nn, float *X_train, int *y_train) {
     
     free(hidden);
     free(output);
-}
-
-void initialize_random_weights(MLP *nn) {
-    initialize_weights(nn->weights1, INPUT_SIZE, HIDDEN_SIZE);
-    initialize_weights(nn->weights2, HIDDEN_SIZE, OUTPUT_SIZE);
-    initialize_bias(nn->bias1, HIDDEN_SIZE);
-    initialize_bias(nn->bias2, OUTPUT_SIZE);
-}
-
-void initialize_neural_network(MLP *nn) {
-    nn->weights1 = malloc(INPUT_SIZE * HIDDEN_SIZE * sizeof(float));
-    nn->weights2 = malloc(HIDDEN_SIZE * OUTPUT_SIZE * sizeof(float));
-    nn->bias1 = malloc(HIDDEN_SIZE * sizeof(float));
-    nn->bias2 = malloc(OUTPUT_SIZE * sizeof(float));
-    nn->grad_weights1 = malloc(INPUT_SIZE * HIDDEN_SIZE * sizeof(float));
-    nn->grad_weights2 = malloc(HIDDEN_SIZE * OUTPUT_SIZE * sizeof(float));
-    nn->grad_bias1 = malloc(HIDDEN_SIZE * sizeof(float));
-    nn->grad_bias2 = malloc(OUTPUT_SIZE * sizeof(float));
-
-    initialize_random_weights(nn);
 }
 
 int main() {
