@@ -1748,7 +1748,7 @@
 
 - today we continue with chapter 4 of cuda for llms: "training and verifying neural nets in raw cuda". 
 
-- the focus today is the [cuda implementation](books/cuda_llms/4_mnist/v3.c) of mnist.
+- the focus today is the [cuda implementation](books/cuda_llms/4_mnist/v4.cu) of mnist.
 
 - since we implemented the c version yesterday, this time around we only needed to translate the cpu functions to cuda kernels.
 
