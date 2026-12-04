@@ -1750,9 +1750,9 @@
 
 - the focus today is the [cuda implementation](books/cuda_llms/4_mnist/v3.c) of mnist.
 
-- since yesterday we implemented the c version. this time around we only need to translate the cpu functions to cuda kernels.
+- since we implemented the c version yesterday, this time around we only needed to translate the cpu functions to cuda kernels.
 
-- the book is keeping the kernels naive for now, so for a lot of the them it was enough to replace for-loops with global ids, like the one below:
+- the book is keeping the kernels naive for now, so for a lot of them it was enough to replace for-loops with global ids, like the one below:
 
     ```c
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
@@ -1765,7 +1765,7 @@
 
 - one of the challenges with this implementation is that you have to move memory around. for example, the weights are initialized on the cpu, because rand() is a c library function that only exists on the host. once that is done, we move them to the gpu using cudaMemcpy (host -> device).
 
-- it is interesting to see what memory lives where, so for instance the neural network layers they need to fit in the gpu vram, so those are copied to the device memory, but the data is never copied in one go, instead is copy over by batches, processed in the gpu and then send back to the cpu, and so on.
+- it is interesting to see what memory lives where, so for instance the neural network layers they need to fit in the gpu vram, so those are copied to the device memory, but the data is never copied in one go, instead, it's copied over in batches, processed in the gpu and then sent back to the cpu, and so on.
 
     ![Where does the memory live?](images/cuda-mlp-where-does-memory-live.png)
 
@@ -1773,7 +1773,7 @@
 
     ![CUDA MNIST Kernel Launches](images/cuda-mnist-kernel-launches-in-one-training-step.png)
 
-- perfomance-wise this implementation is way faster than the cpu we showed yesterday. on my machine it ran in about 2 seconds, while the cpu version took 19 seconds.
+- performance-wise this implementation is way faster than the cpu we showed yesterday. on my machine it ran in about 2 seconds, while the cpu version took 19 seconds.
 
 - finally, cuda calls return an error code that is probably not a good idea to ignore... the `CUDA_CHECK` macro wraps each cuda call and if something goes wrong, prints the file, line number and error message:
 
