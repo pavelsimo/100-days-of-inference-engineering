@@ -1780,3 +1780,76 @@
     ```c
     CUDA_CHECK(cudaMalloc(&nn->weights1, INPUT_SIZE * HIDDEN_SIZE * sizeof(float)));
     ```
+
+### Day 38
+
+- today we finally finished chapter 4 of cuda for llms: "training and verifying neural nets in raw cuda". 
+
+- man, this one was a long chapter...
+
+- so most deep learning apps use optimized libraries instead of writing every kernel from scratch. nvidia has libs like cublas, cudnn and cutlass for this.
+
+    ![NVIDIA Deep Learning Libraries](images/nvidia-libs-deep-learning.png)
+
+- cublas is a cuda implementation of blas (basic linear algebra subprograms). so for something like the matmul kernels we wrote yesterday, we could call an optimized routine from this library.
+
+- for neural network operations like convolutions, pooling and activations, we have cudnn, short for cuda deep neural network library.
+
+- cutlass (cuda templates for linear algebra subroutines and solvers) gives us cuda c++ templates to build efficient matrix operations.
+
+- cublas and cudnn are not open source. for those we only get shared object files to link with our source code. cutlass, on the other hand, provides source-level templates that are highly customizable.
+
+- important to keep in mind cutlass is the go to option when you want to optimize matrix operations for newer gpu architectures like hopper and blackwell. so if you're targeting the latest hardware, think cutlass...
+
+- same as yesterday, we take over our previous solution, the cuda one, and improve it... this time we replace some of the handwritten kernels to use optimized cublas kernels instead.
+
+- the first step is to include the cublas header, without this we can't use the cublas functions.
+
+    ```c
+    #include <cublas_v2.h>
+    ```
+
+- we also add `CUBLAS_CHECK` to catch cublas errors, just like `CUDA_CHECK` does for cuda calls.
+
+- all our matmul kernels (such as `matmul_a_b`) are now replaced with calls to `cublasSgemm`. for example:
+
+    ```c
+    CUBLAS_CHECK(cublasSgemm(nn->cublas_handle, CUBLAS_OP_N, CUBLAS_OP_N,
+                            HIDDEN_SIZE, batch_size, INPUT_SIZE,
+                            &alpha, nn->weights1, HIDDEN_SIZE,
+                            input, INPUT_SIZE, &beta,
+                            hidden, HIDDEN_SIZE));
+    ```
+
+- ah one extremely important detail... cublas follows the fortran/blas convention of storing matrices column by column (column-major). c and c++ arrays store them row by row (row-major). so cublas sees the same data as a transposed matrix! 
+
+- so how to handle this...
+
+    ```text
+    what we want    : C = A * B
+    what cuBLAS sees: C^T = B^T * A^T
+    how to fix      : reverse the input order (B, A) and swap dimensions m and n
+    why it works    : (A * B)^T = B^T * A^T
+    ```
+
+    ![cublasSgemm](images/cublassgemm.png)
+
+- finally, for the weight updates we use `cublasSaxpy`, which adds a scaled vector to another `y = alpha * x + y`. this is done as follow:
+
+    ```c
+    const float neg_lr = -LEARNING_RATE;
+    CUBLAS_CHECK(cublasSaxpy(nn->cublas_handle, INPUT_SIZE * HIDDEN_SIZE, &neg_lr, nn->grad_weights1, 1, nn->weights1, 1));
+    ```
+    ![cublasSaxpy](images/cublassaxpy.png)
+
+- just in case you're wondering what that "axpy" thing means...
+
+- it's just `a * x + y`. the letter before it tells us the data type:
+
+    ```text
+    Saxpy: single precision (float)
+    Daxpy: double precision (double)
+    Caxpy: complex float
+    Zaxpy: complex double
+    ```
+
