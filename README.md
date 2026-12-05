@@ -1787,11 +1787,11 @@
 
 - man, this one was a long chapter...
 
-- for most cases, we should look for pre-optimized kernels when building a deep learning application. nvidia has libs like cublas, cudnn and cutlass for this.
+- in most cases, we should look for pre-optimized kernels when building a deep learning application. nvidia has libs like cublas, cudnn and cutlass for this.
 
     ![NVIDIA Deep Learning Libraries](images/nvidia-libs-deep-learning.png)
 
-- cublas is a cuda implementation of blas (basic linear algebra subprograms). so for something like the matmul kernels we wrote yesterday, we could call an optimized routine from this library.
+- cublas is a cuda implementation of blas (basic linear algebra subprograms). so for the matmul kernels we wrote yesterday, we can use optimized routines from this library.
 
 - for neural network operations like convolutions, pooling and activations, we have cudnn, short for cuda deep neural network library.
 
@@ -1799,9 +1799,9 @@
 
 - cublas and cudnn are not open source. for those we only get shared object files to link with our source code. cutlass, on the other hand, provides source-level templates that are highly customizable.
 
-- important to keep in mind cutlass is the go to option when you want to optimize matrix operations for newer gpu architectures like hopper and blackwell. so if you're targeting the latest hardware, think cutlass...
+- it's important to keep in mind that cutlass is the go to option when you want to optimize matrix operations for newer gpu architectures like hopper and blackwell. so if you're targeting the latest hardware, think cutlass...
 
-- same as yesterday, we take over our previous solution, the cuda one, and improve it... this time we replace some of the handwritten kernels to use optimized cublas kernels instead.
+- same as yesterday, we build on the previous solution, the cuda one, and improve it... this time we replace some of the handwritten kernels with optimized cublas kernels.
 
 - the first step is to include the cublas header, without this we can't use the cublas functions.
 
@@ -1834,7 +1834,7 @@
 
     ![cublasSgemm](images/cublassgemm.png)
 
-- finally, for the weight updates we use `cublasSaxpy`, which adds a scaled vector to another `y = alpha * x + y`. this is done as follow:
+- finally, for the weight updates we use `cublasSaxpy`, which adds a scaled vector to another `y = alpha * x + y`. this is done as follows:
 
     ```c
     const float neg_lr = -LEARNING_RATE;
