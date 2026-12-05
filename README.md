@@ -1787,7 +1787,7 @@
 
 - man, this one was a long chapter...
 
-- so most deep learning apps use optimized libraries instead of writing every kernel from scratch. nvidia has libs like cublas, cudnn and cutlass for this.
+- for most cases, we should look for pre-optimized kernels when building a deep learning application. nvidia has libs like cublas, cudnn and cutlass for this.
 
     ![NVIDIA Deep Learning Libraries](images/nvidia-libs-deep-learning.png)
 
