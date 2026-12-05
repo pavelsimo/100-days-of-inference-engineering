@@ -1801,7 +1801,7 @@
 
 - it's important to keep in mind that cutlass is the go to option when you want to optimize matrix operations for newer gpu architectures like hopper and blackwell. so if you're targeting the latest hardware, think cutlass...
 
-- same as yesterday, we build on the previous solution, the cuda one, and improve it... this time we replace some of the handwritten kernels with optimized cublas kernels.
+- same as yesterday, we build on the previous solution, the cuda one, and improve it... this time we replace some of the handwritten kernels with optimized [cublas kernels](books/cuda_llms/4_mnist/v5.cu).
 
 - the first step is to include the cublas header, without this we can't use the cublas functions.
 
@@ -1814,11 +1814,7 @@
 - all our matmul kernels (such as `matmul_a_b`) are now replaced with calls to `cublasSgemm`. for example:
 
     ```c
-    CUBLAS_CHECK(cublasSgemm(nn->cublas_handle, CUBLAS_OP_N, CUBLAS_OP_N,
-                            HIDDEN_SIZE, batch_size, INPUT_SIZE,
-                            &alpha, nn->weights1, HIDDEN_SIZE,
-                            input, INPUT_SIZE, &beta,
-                            hidden, HIDDEN_SIZE));
+    CUBLAS_CHECK(cublasSgemm(nn->cublas_handle, CUBLAS_OP_N, CUBLAS_OP_N,HIDDEN_SIZE, batch_size, INPUT_SIZE, &alpha, nn->weights1, HIDDEN_SIZE,input, INPUT_SIZE, &beta, hidden, HIDDEN_SIZE));
     ```
 
 - ah one extremely important detail... cublas follows the fortran/blas convention of storing matrices column by column (column-major). c and c++ arrays store them row by row (row-major). so cublas sees the same data as a transposed matrix! 
