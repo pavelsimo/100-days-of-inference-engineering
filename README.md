@@ -1849,3 +1849,57 @@
     Zaxpy: complex double
     ```
 
+### Day 39
+
+- today we started chapter 5 of cuda for llms: "transformer inference in CUDA".
+
+- the focus of the chapter is to implement a minimal transformer with pytorch and cuda.
+
+- we will use pytorch bindings so we can bring our custom c++ kernels into the pytorch world, pretty cool ha! :)
+
+- today we'll focus on the binding setup for pytorch, let's begin...
+
+- remember... our first goal is to call our custom cuda kernels from python.
+
+- to do that, we use `CUDAExtension` from pytorch in `setup.py` to build our cuda kernels and c++ bindings into a module we can import from python.
+
+    ![Build CUDA Extension](images/build-cuda-ext.png)
+
+- so besides `setup.py`... what other files do we need?
+
+- we need `.cu` files for the cuda kernels and a c++ binding file to make those functions available in python. the book calls it `binding.cpp`, but we can choose our own names and folders, as long as `setup.py` points to the right files.
+
+- pytorch build tools take care of the compiler setup and linking for us, but we need a c++ compiler and the cuda toolkit installed first. then we run `pip install -e .` to build and install our module.
+
+- remember we said that `binding.cpp` is the c++ file that connects our cuda functions to python. in that file we have to include `torch/extension.h` to get access to pytorch tensor types, error checks, and `pybind11`.
+
+- btw... `pybind11` is a library that lets us call c++ functions from python.
+
+- going back to `binding.cpp`, we use `PYBIND11_MODULE` to define our python module, then `m.def()` to add the c++ functions we want to call from python, for example:
+
+    ```cpp
+    PYBIND11_MODULE(TORCH_EXTENSION_NAME, m) {
+        m.def("matmul_fwd", &matmul_fwd, "MatMul forward");
+        m.def("matmul_bwd", &matmul_bwd, "MatMul backward");
+        // ...
+    }
+    ```
+
+    ![Binding C++ CUDA to Python](images/binding-cuda-cpp-python.png)
+
+- one detail to watch out for with multiple gpus... the current cuda device might not be the one holding our input tensor.
+
+- `CUDAGuard` makes sure we launch the kernel on the gpu where the input tensor lives, then switches back to the previous gpu when the function returns.
+
+- finally, on the python side, a small wrapper calls `.contiguous()` on the inputs so our matmul kernel gets the row-major layout it expects.
+
+    ```python
+    def matmul(A, B):
+        A = A.contiguous()
+        B = B.contiguous()
+        return ext.matmul_fwd(A, B)
+    ```
+
+- if an input is already contiguous, nothing gets copied. otherwise, `.contiguous()` makes a copy with the layout we need.
+
+    ![From Pytorch Tensors to CUDA Kernels](images/from-pytorch-tensors-cuda-kernels.png)
