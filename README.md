@@ -1903,3 +1903,45 @@
 - if an input is already contiguous, nothing gets copied. otherwise, `.contiguous()` makes a copy with the layout we need.
 
     ![From Pytorch Tensors to CUDA Kernels](images/from-pytorch-tensors-cuda-kernels.png)
+
+### Day 40
+
+- today we continue with chapter 5 of cuda for llms: "transformer inference in cuda".
+
+- the plan is to get comfortable with the transformer basics first, then in the coming days we will walk through the code step by step.
+
+- so to train our transformer we need data... well data plus expensive gpus!
+
+- we're using the dataset the book proposes: "the wonderful wizard of oz". the novel is already in the public domain, so no one is getting sued here :)
+
+- for simplicity the book does tokenization at the character level, which means every character in the text is a token. 
+
+- this is actually a good approach, we don't need to get "fancy" with the tokenizer just yet, and we can always improve it later if we want...
+
+- since python is going to be our "glue" language, all the logic will be written in python, and only the low level kernels will be cuda, so keep that in mind: python is the puppet master, cuda is our puppet :)
+
+- there are a few transformer concepts that need to be clear before we can move forward: head, multihead attention, block (or layer) and model.
+
+- you can think of a "head" as one way of looking at the tokens and figuring out which ones matter to each other. this is done using "attention".
+
+- with "multihead attention" we have several heads looking for different patterns at the same time... then combine what they find.
+
+- now if we put that attention together with a feed forward network, skip connections and normalization, and we get a "block (or layer)".
+
+- and the "model" is all of this working together... we give it some tokens, and it predicts "something"...
+
+    ![Transformer Key Terms](images/transformer-key-terms.png)
+
+- finally, you might have seen tensor shapes that looks as follow `(B, T, C)`... and nop, we're not talking about bitcoin! :)
+
+- those stand for batch size (B), sequence length (T), and channels or embedding dimension (C)... 
+
+- so:
+
+- `B` is how many sequences we process at once.
+
+- `T` is how long each sequence is.
+
+- `C` is how many numbers we use to represent each token.
+
+    ![Tensor Dims](images/tensor-dims.png)
