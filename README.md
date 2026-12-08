@@ -1945,3 +1945,46 @@
 - `C` is how many numbers we use to represent each token.
 
     ![Tensor Dims](images/tensor-dims.png)
+
+### Day 41
+
+- today we continue with chapter 5 of cuda for llms: "transformer inference in cuda".
+
+- yesterday we saw some of the important terms for transformer networks, today let's have a look at the architecture.
+
+- sometimes it's difficult to wrap your head around neural networks in general because there are so many nested abstractions... basically, each part has more parts inside it.
+
+- let's take the transformer architecture as an example...
+
+- so a decoder block combines normalization layers, multihead attention, a feed forward network and residual connections...
+
+- then inside multihead attention, we have several attention heads, each working with its own slice of the `Q`, `K`, `V` matrices, before we combine their outputs.
+
+- the feed forward network also breaks down into smaller parts: a linear layer, followed by gelu, then another linear layer...
+
+- see what i mean? we keep zooming in...
+
+    ![Transformer](images/transformer.png)
+
+- we can't talk about transformers and leave attention out... so, attention please :)
+
+- we start by turning each token into queries (Q: what i'm looking for), keys (K: what i match) and values (V: what i can share).
+
+- so that first matmul `Q @ K.T` is just a bunch of dot products between each query and every key, giving us similarity scores... bigger score, stronger match. we divide by `sqrt(d_k)` so the scores don't get too large before softmax.
+
+- during training we have all the tokens, but seeing future ones would give away the answer... 
+
+- so the solution is to use a causal mask which sets future token scores to `-inf` before softmax, giving them zero weight, remember `exp(-inf) = 0`.
+
+- then we multiply those softmax weights by `V`... this blends the values (one more blend...) into a new representation for each token.
+
+- ok... so how about all those attention heads? each one works with its own slice of Q, K and V and can learn different patterns...
+
+- finally, the book explains that training is dominated by GEMM operations, while inference is dominated by GEMV ones. why is that?
+
+- so during training we already have all the tokens, so we can process them together with matrix-matrix multiplications. 
+
+- during inference, we are generating a single sequence, we only get one new token at a time, so we're down to matrix-vector multiplications. 
+
+    ![Why is training GEMM and inference GEMV?](images/training-gemm-inference-gemv.png)
+
