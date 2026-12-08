@@ -1962,7 +1962,7 @@
 
 - the feed forward network also breaks down into smaller parts: a linear layer, followed by gelu, then another linear layer...
 
-- see what i mean? we keep zooming in...
+- see what i mean? we keep zooming in... the image below should help a little bit. 
 
     ![Transformer](images/transformer.png)
 
