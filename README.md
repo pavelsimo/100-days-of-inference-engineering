@@ -1976,9 +1976,9 @@
 
 - so the solution is to use a causal mask which sets future token scores to `-inf` before softmax, giving them zero weight, remember `exp(-inf) = 0`.
 
-- then we multiply those softmax weights by `V`... this blends the values (one more blend...) into a new representation for each token.
+- then we multiply those softmax probabilities by `V`, using them as weights... this blends the values (one more blend...) into a new representation for each token.
 
-- ok... so how about all those attention heads? each one works with its own slice of Q, K and V and can learn different patterns...
+- ok... so how about all those attention heads? each one works with its own slice of Q, K and V and can learn different patterns from our data.
 
 - finally, the book explains that training is dominated by GEMM operations, while inference is dominated by GEMV ones. why is that?
 
