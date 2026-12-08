@@ -1982,9 +1982,9 @@
 
 - finally, the book explains that training is dominated by GEMM operations, while inference is dominated by GEMV ones. why is that?
 
-- so during training we already have all the tokens, so we can process them together with matrix-matrix multiplications. 
+- so during training we already have all the tokens, so we can process them together with matrix to matrix multiplications (GEMM). 
 
-- during inference, we are generating a single sequence, we only get one new token at a time, so we're down to matrix-vector multiplications. 
+- during inference, we are generating a single sequence, we only get one new token at a time, so is matrix to vector multiplications (GEMV).
 
     ![Why is training GEMM and inference GEMV?](images/training-gemm-inference-gemv.png)
 
