@@ -1988,3 +1988,86 @@
 
     ![Why is training GEMM and inference GEMV?](images/training-gemm-inference-gemv.png)
 
+### Day 42
+
+- today we continue with chapter 5 of cuda for llms: "transformer inference in cuda".
+
+- our focus today is on the pytorch code, i'm going to try my best to simplify the not so obvious parts of the code.
+
+- first please take a look at the image below, "model configuration", it will make the full configuration of the model we're building clear.
+
+    ![Model configuration](images/model_configuration.png)
+
+- we're starting today with the model head node, `PytorchHead`:
+
+    ```python
+    class PytorchHead(nn.Module):
+        # head_size = 32
+        # n_embd = 128
+        # block_size = 64 (context window)
+        def __init__(self, head_size):
+            super().__init__()
+            # W_k - (128, 32)
+            self.key = nn.Linear(n_embd, head_size, bias=False)
+            # W_q - (128, 32)
+            self.query = nn.Linear(n_embd, head_size, bias=False)
+            # W_v - (128, 32)
+            self.value = nn.Linear(n_embd, head_size, bias=False)
+            # causal attention mask
+            self.register_buffer("mask", torch.tril(torch.ones(block_size, block_size)))
+    ```
+
+- note here we create three linear layers with dimensions 128x32, `W_k`, `W_q` and `W_v`. those are learnable parameters, which means during training we're going to find gradients for them and tweak them to find the values that minimize the loss.
+
+    ```python
+    self.my_var = nn.Linear(n_embd, head_size, bias=False)
+    ```
+
+- note those linear layers have no bias. remember a linear layer normally looks like this `x @ W + b`, those above look like this instead `x @ W`.
+
+- important as well is the line with the `register_buffer`, we're creating a mask to later use in the forward pass. note that we use the function [torch.tril](https://docs.pytorch.org/docs/2.15/generated/torch.tril.html) to get the lower triangle only, we will use this for the causal mask.
+
+    ![PytorchHead __init__](images/pytorch-head-init.png)
+
+- finally, we have the forward pass for the `PytorchHead`:
+
+    ```python
+    class PytorchHead(nn.Module):
+
+        # def __init__(self, head_size):
+        # ...
+
+        def forward(self, x):
+            q = self.query(x)
+            k = self.key(x)
+            v = self.value(x)
+            weights = q @ k.transpose(-2, -1) * (k.size(-1) ** -0.5)
+            weights = weights.masked_fill(
+                self.mask[:weights.size(-2), :weights.size(-1)] == 0,
+                float("-inf"),
+            )
+            return weights.softmax(dim=-1) @ v
+    ```
+
+- note the first three lines, we are actually taking our input vector `x` and doing three matrix multiplications (projections, for the fancy ones):
+
+    ```python
+    k = x @ W_k
+    q = x @ W_q
+    v = x @ W_v
+    ```
+
+- this line is super confusing if you see it for the first time. `k.transpose(-2, -1)` turns out to be doing a transpose but only on the last two dims, so for example if you have a matrix with dims `(16, 64, 32)`, you get `(16, 32, 64)`. this is useful because sometimes you don't want to mess with the batch dim... but transpose an individual item.
+
+- can you guess what this expression `k.size(-1)` means? that one is for the size of the last dimension... here is a trick:
+
+    ```text
+    dim index     -3       -2          -1
+    dim size      16       64          32
+    meaning       batch    tokens      head_size
+
+    k.size(-1) = 32  -> size of the last dimension
+    ```
+- how about this `masked_fill`? not so readable right? take a look at the image below... we use the causal mask to set everything above the diagonal to `-inf`, then run softmax across each row with `.softmax(dim=-1)`. finally, we use those weights to mix the values in `v`.
+
+    ![PytorchHead Forward](images/pytorch-head-forward.png)
