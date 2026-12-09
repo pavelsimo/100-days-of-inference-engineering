@@ -2017,7 +2017,7 @@
             self.register_buffer("mask", torch.tril(torch.ones(block_size, block_size)))
     ```
 
-- note here we create three linear layers with dimensions 128x32, `W_k`, `W_q` and `W_v`. those are learnable parameters, which means during training we're going to find gradients for them and tweak them to find the values that minimize the loss.
+- here we create three linear layers with dimensions 128x32, `W_k`, `W_q` and `W_v`. those are learnable parameters, which means during training we're going to find gradients for them and tweak them to find the values that minimize the loss.
 
     ```python
     self.my_var = nn.Linear(n_embd, head_size, bias=False)
@@ -2025,7 +2025,7 @@
 
 - note those linear layers have no bias. remember a linear layer normally looks like this `x @ W + b`, those above look like this instead `x @ W`.
 
-- important as well is the line with the `register_buffer`, we're creating a mask to later use in the forward pass. note that we use the function [torch.tril](https://docs.pytorch.org/docs/2.15/generated/torch.tril.html) to get the lower triangle only, we will use this for the causal mask.
+- important as well is the line with the `register_buffer`, we're creating a mask to later use in the forward pass. we use the function [torch.tril](https://docs.pytorch.org/docs/2.15/generated/torch.tril.html) to get the lower triangle only, we will use this for the causal mask.
 
     ![PytorchHead __init__](images/pytorch-head-init.png)
 
@@ -2049,7 +2049,7 @@
             return weights.softmax(dim=-1) @ v
     ```
 
-- note the first three lines, we are actually taking our input vector `x` and doing three matrix multiplications (projections, for the fancy ones):
+- in the first three lines, we take our input vector `x` and do three matrix multiplications (projections, for the fancy ones):
 
     ```python
     k = x @ W_k
@@ -2057,9 +2057,9 @@
     v = x @ W_v
     ```
 
-- this line is super confusing if you see it for the first time. `k.transpose(-2, -1)` turns out to be doing a transpose but only on the last two dims, so for example if you have a matrix with dims `(16, 64, 32)`, you get `(16, 32, 64)`. this is useful because sometimes you don't want to mess with the batch dim... but transpose an individual item.
+- `k.transpose(-2, -1)` is super confusing if you see it for the first time. turns out it's doing a transpose but only on the last two dims, so for example if you have a matrix with dims `(16, 64, 32)`, you get `(16, 32, 64)`. this is useful because sometimes you don't want to mess with the batch dim... but transpose an individual item.
 
-- can you guess what this expression `k.size(-1)` means? that one is for the size of the last dimension... here is a trick:
+- can you guess what this expression `k.size(-1)` means? that one is for the size of the last dimension, for example:
 
     ```text
     dim index     -3       -2          -1
