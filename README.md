@@ -1,5 +1,56 @@
 # 100 days of Inference Engineering
 
+<!-- day-index:start -->
+## Table of contents
+
+| Day | Topics |
+| --- | --- |
+| [Day 1](#day-1) | inference engineering overview, open models, and the inference stack |
+| [Day 2](#day-2) | inference requirements, model selection, fine-tuning and distillation, and performance metrics |
+| [Day 3](#day-3) | neural networks, prefill and decode, attention, and mixture of experts |
+| [Day 4](#day-4) | image and video generation, arithmetic intensity, and attention optimizations |
+| [Day 5](#day-5) | gpu hardware, memory bandwidth, interconnects, and local inference |
+| [Day 6](#day-6) | cuda libraries, kernel fusion, pytorch, and inference runtimes |
+| [Day 7](#day-7) | inference engines, nvidia dynamo, benchmarking, and profiling |
+| [Day 8](#day-8) | quantization, scale factors, numerical formats, and quality evaluation |
+| [Day 9](#day-9) | speculative decoding, draft models, and medusa, eagle, and n-gram drafting |
+| [Day 10](#day-10) | kv and prefix caching, cache offloading and routing, and long contexts |
+| [Day 11](#day-11) | model parallelism: pipeline, tensor, and expert parallelism |
+| [Day 12](#day-12) | prefill-decode disaggregation, conditional and dynamic variants, and deployment tradeoffs |
+| [Day 13](#day-13) | vision-language models, visual tokens, video inputs, and omni models |
+| [Day 14](#day-14) | embedding models, matryoshka representations, quantization, and batching |
+| [Day 15](#day-15) | speech recognition with whisper, streaming and vad, long audio, and diarization |
+| [Day 16](#day-16) | text-to-speech models, audio tokens, real-time streaming, and speech-to-speech models |
+| [Day 17](#day-17) | image generation performance, kernel selection and compilation, and prompt guidance |
+| [Day 18](#day-18) | video generation, attention optimizations, caching and quantization, and context parallelism |
+| [Day 19](#day-19) | containerization, docker dependencies, and nvidia nims |
+| [Day 20](#day-20) | kubernetes autoscaling, utilization and traffic signals, batching, and cold starts |
+| [Day 21](#day-21) | request routing, queues, scaling to zero, and multi-model pipelines |
+| [Day 22](#day-22) | multi-cloud gpu capacity, global routing, reliability, and security and compliance |
+| [Day 23](#day-23) | inference testing, blue-green and canary deployments, cost estimation, and monitoring |
+| [Day 24](#day-24) | inference clients, connection reuse, asynchronous jobs, and streaming protocols |
+| [Day 25](#day-25) | introduction to cuda for llms and when to write custom kernels |
+| [Day 26](#day-26) | host and device execution, cpu versus gpu architecture, cuda kernels, and simd versus simt |
+| [Day 27](#day-27) | gpu memory hierarchy, optimization levels, and workloads suited to gpus |
+| [Day 28](#day-28) | cuda program structure, vector addition, thread indexing, and latency versus throughput |
+| [Day 29](#day-29) | grids, blocks and threads, launch dimensions, bounds checks, and multidimensional indexing |
+| [Day 30](#day-30) | naive cuda kernels, cpu reference checks, matrix transpose, and gemm |
+| [Day 31](#day-31) | numerically stable softmax, convolutions, and max pooling |
+| [Day 32](#day-32) | mnist mlp baseline, kaiming he initialization, and cross-implementation verification |
+| [Day 33](#day-33) | pytorch mnist implementation, normalization, sgd training, and evaluation |
+| [Day 34](#day-34) | neural network structure, backpropagation, linear-layer gradients, and gradient monitoring |
+| [Day 35](#day-35) | numpy mlp implementation, reshaping and broadcasting, stable softmax, and the backward pass |
+| [Day 36](#day-36) | c mnist implementation, memory and data loading, softmax, and matrix multiplication |
+| [Day 37](#day-37) | cuda mnist implementation, host-device transfers, kernel launches, and error checking |
+| [Day 38](#day-38) | cublas, cudnn and cutlass, matrix layouts, and optimized mnist training |
+| [Day 39](#day-39) | pytorch cuda extensions, c++ bindings, device guards, and contiguous tensors |
+| [Day 40](#day-40) | character tokenization, transformer components, and batch, token and embedding dimensions |
+| [Day 41](#day-41) | decoder architecture, scaled dot-product attention, causal masking, and gemm versus gemv |
+| [Day 42](#day-42) | pytorch attention heads, q/k/v projections, causal buffers, and the attention forward pass |
+| [Day 43](#day-43) | pytorch multihead attention, tensor concatenation, and feedforward networks |
+
+<!-- day-index:end -->
+
 ### Day 1
 
 - today i read chapter 0 of Inference Engineering. some of the learnings below:
