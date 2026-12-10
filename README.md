@@ -2071,3 +2071,60 @@
 - how about this `masked_fill`? not so readable right? take a look at the image below... we use the causal mask to set everything above the diagonal to `-inf`, then run softmax across each row with `.softmax(dim=-1)`. finally, we use those weights to mix the values in `v`.
 
     ![PytorchHead Forward](images/pytorch-head-forward.png)
+
+### Day 43
+
+- today we continue with chapter 5 of cuda for llms: "transformer inference in cuda".
+
+- yesterday we looked at `PytorchHead`. those heads are not used in isolation, but in the context of another node `PytorchMultiHeadAttention`:
+
+    ```python
+    class PytorchMultiHeadAttention(nn.Module):
+    
+        def __init__(self, num_heads, head_size):
+            super().__init__()
+            
+            self.heads = nn.ModuleList([
+                PytorchHead(head_size) for _ in range(num_heads)
+            ])
+            self.proj = nn.Linear(head_size * num_heads, n_embd)
+
+        def forward(self, x):
+            return self.proj(torch.cat([head(x) for head in self.heads], dim=-1))
+    ```
+
+    ![Pytorch MultiHead](images/pytorch-multihead.png)
+
+- here `nn.ModuleList` holds our heads, so pytorch can track their weights during training. remember that each attention head has its own learnable `W_k`, `W_q` and `W_v`.
+
+- the function `torch.cat` has one job: to join tensors... if you know your linux, you know `cat file1 file2` joins both files into one stream. `torch.cat` does something similar with tensors.
+
+- but it is not exactly the same... since tensors have dimensions, we need to specify how we are concatenating them, and `dim=-1` tells it to do this join on the last dimension. the image below should make the usage of `torch.cat` clear.
+
+    ![torch.cat](images/torch-cat.png)
+
+- finally, we have `PytorchFeedForward`. if you still remember the picture we showed on day 41, the feed forward network comes right after the multihead attention. they are both part of the decoder block.
+
+    ```python
+    class PytorchFeedForward(nn.Module):
+        def __init__(self, n_embd):
+            super().__init__()
+            self.net = nn.Sequential(
+                nn.Linear(n_embd, 4 * n_embd),
+                nn.GELU(),
+                nn.Linear(4 * n_embd, n_embd),
+            )
+
+        def forward(self, x):
+            return self.net(x)
+    ```
+
+- not much to explain here, we have a linear layer, followed by a gelu activation, followed by another linear layer.
+
+- what is worth explaining is why we need this node in the first place... why after the multihead attention do we have to put this feed forward thing? 
+
+- according to my research, attention lets tokens share information, but this information still has to be put together somehow, and this is the role the feed forward node plays.
+
+- an important point to note: the feedforward node multiplies the embedding dim by four. that means it goes 4x on that dim, so 128 -> 512, and then projects back down... this is to help the model learn "richer" nonlinear feature combinations.
+
+    ![Pytorch FeedForward](images/pytorch-feedforward.png)
