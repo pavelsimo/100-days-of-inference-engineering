@@ -48,6 +48,7 @@
 | [Day 41](#day-41) | decoder architecture, scaled dot-product attention, causal masking, and gemm versus gemv |
 | [Day 42](#day-42) | pytorch attention heads, q/k/v projections, causal buffers, and the attention forward pass |
 | [Day 43](#day-43) | pytorch multihead attention, tensor concatenation, and feedforward networks |
+| [Day 44](#day-44) | pytorch transformer blocks, layer normalization, residual connections, and token and position embeddings |
 
 <!-- day-index:end -->
 
@@ -2179,3 +2180,63 @@
 - an important point to note: the feedforward node multiplies the embedding dim by four. that means it goes 4x on that dim, so 128 -> 512, and then projects back down... this is to help the model learn "richer" nonlinear feature combinations.
 
     ![Pytorch FeedForward](images/pytorch-feedforward.png)
+
+### Day 44
+
+- today we continue with chapter 5 of cuda for llms: "transformer inference in cuda".
+
+- yesterday we explained the nodes `PytorchMultiHeadAttention` and `PytorchFeedForward`, now we have everything we need to define the `PytorchBlock`.
+
+    ```python
+    class PytorchBlock(nn.Module):
+        def __init__(self, n_embd, n_head):
+            super().__init__()
+            head_size = n_embd // n_head
+            self.attn = PytorchMultiHeadAttention(n_head, head_size)
+            self.ff = PytorchFeedForward(n_embd)
+            self.ln1 = nn.LayerNorm(n_embd)
+            self.ln2 = nn.LayerNorm(n_embd)
+
+        def forward(self, x):
+            x = x + self.attn(self.ln1(x))
+            return x + self.ff(self.ln2(x))
+    ```
+
+- here the job of `nn.LayerNorm` is to keep the token numbers on a "stable" scale, note we're normalizing across the last dimension, the embedding dimension (C). 
+
+- btw, if you would like to learn more about layernorm, on day 41 of my cuda series we implemented this algorithm in cuda: https://github.com/pavelsimo/100-days-of-cuda#day-41
+
+- the complexity of this node is mostly in the forward pass, note here we're adding x, this is called a residual connection (or skip connection).
+
+- why do we need residuals? mostly for information "preservation", since we're adding back the "x" the network focuses on what needs to change instead of learning a new representation...
+
+    ![Pytorch Block](images/pytorch-block.png)
+
+- ok... so now we finally have all the blocks needed for the transformer node, time to put all the pieces together, in a way this is like playing with lego :)
+
+    ```python
+    class PytorchTransformer(nn.Module):
+        def __init__(self, vocab_size):
+            super().__init__()
+            self.token_embedding_table = nn.Embedding(vocab_size, n_embd)
+            self.position_embedding_table = nn.Embedding(block_size, n_embd)
+            self.blocks = nn.Sequential(
+                *(PytorchBlock(n_embd, n_head) for _ in range(n_layer))
+            )
+            self.ln_f = nn.LayerNorm(n_embd)
+            self.lm_head = nn.Linear(n_embd, vocab_size)
+    ```
+
+- we have two `nn.Embedding` tables, `token_embedding_table` and `position_embedding_table`. 
+
+- `nn.Embedding` is one of those learnable things... gradients, loss all that :)
+
+- the `token_embedding_table` in particular is a mapping from each token to a learnable embedding vector, this means for each token our model is going to learn a vector that represents that token in the vocabulary.
+
+- the `position_embedding_table` similarly learns an embedding vector, but this time for each position `(0, 1, 2, 3, etc.)` rather than each token. this is why the table has `block_size` as its first dimension, since our context length determines the maximum number of positions we can have in a sequence.
+
+- `nn.Sequential` we saw this construct in the feedforward network and it ensures those nodes are run in order, if you remember we have 8 decoder blocks.
+
+    ![Pytorch Transfomer: __init__](images/pytorch-transfomer-init.png)
+
+- we will leave the `PytorchTransformer` forward pass for tomorrow, there is a lot to cover there, stay around!
