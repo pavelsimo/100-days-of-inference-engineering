@@ -49,6 +49,7 @@
 | [Day 42](#day-42) | pytorch attention heads, q/k/v projections, causal buffers, and the attention forward pass |
 | [Day 43](#day-43) | pytorch multihead attention, tensor concatenation, and feedforward networks |
 | [Day 44](#day-44) | pytorch transformer blocks, layer normalization, residual connections, and token and position embeddings |
+| [Day 45](#day-45) | pytorch transformer forward pass, broadcasting position embeddings, and reshaping logits and targets for cross-entropy loss |
 
 <!-- day-index:end -->
 
@@ -2240,3 +2241,74 @@
     ![Pytorch Transfomer: __init__](images/pytorch-transfomer-init.png)
 
 - we will leave the `PytorchTransformer` forward pass for tomorrow, there is a lot to cover there, stay around!
+
+
+### Day 45
+
+- today we continue with chapter 5 of cuda for llms: "transformer inference in cuda".
+
+- so picking up right where we left off yesterday: the `PytorchTransformer` forward pass:
+
+    ```python
+    class PytorchTransformer(nn.Module):
+        def forward(self, token_ids, targets=None):
+            T = token_ids.size(1)
+            tok_emb = self.token_embedding_table(token_ids)
+            pos_emb = self.position_embedding_table(torch.arange(T, device=device))
+            x = tok_emb + pos_emb
+            x = self.blocks(x)
+            x = self.ln_f(x)
+            logits = self.lm_head(x)
+
+            if targets is None:
+                # inference
+                loss = None
+            else:
+                # training
+                logits = logits.view(-1, logits.size(-1))
+                targets = targets.reshape(-1)
+                loss = torch.nn.functional.cross_entropy(logits, targets)
+
+            return logits, loss
+    ```
+
+- alright... let's start with the two embedding tables we saw yesterday.
+
+- `torch.arange(T)` is kind of the pytorch version of range. it returns a pytorch tensor that works on both cpu and gpu, so that line gives us a sequence from `[0, T-1]`.
+
+- we pass that sequence to the `position_embedding_table` and get back a table with dimensions 64 x 128:
+
+    ```text
+     64 rows (T) = positions in the context window, [0, T-1]
+    128 cols (C) = learned values per position
+    ```
+
+- `x = tok_emb + pos_emb`. for each token, we add its token embedding to its position embedding, so now each token has information about both its "identity" (what is it?) and its "position" (where is it located?).
+
+- btw, note that `tok_emb` and `pos_emb` vectors have different shapes... pytorch broadcasts the `pos_emb` across all 16 sequences in the batch, without needing to duplicate the `pos_emb` tensor.
+
+- `logits = logits.view(-1, logits.size(-1))`, let's break this down... 
+
+- remember the logits came from the linear layer `self.lm_head = nn.Linear(n_embd, vocab_size)`, which takes 128 inputs and produces 65 outputs. `65` is the vocab size, all the letters of the alphabet in upper case and lower case plus a few symbols.
+
+- so when we say `logits.size(-1)`, we get 65.
+
+- now, `logits.view(-1, 65)`, what does that do? this tells pytorch to figure out the missing dimension. this is only changing the shape, the underlying data is untouched, so that operation takes us from `(16, 64, 65) → (1024, 65)`.
+
+- something similar happens with the line `targets = targets.reshape(-1)`. the reshape function, as the name indicates, changes the shape of the tensor, and `-1` means "i trust you pytorch, calculate the dim. on your own". here we get `(16, 64) → (1024,)`.
+
+- you may be wondering why we're going to all this trouble to do this? reshape this, reshape that? well in this particular case it is because the function `cross_entropy` expects the data to be organized in a "specific" way. hmmm which way, you may ask?
+
+    ![Pytorch Transfomer: forward](images/pytorch-transformer-forward.png)
+
+- well... let's understand what we have so far:
+
+    ```text
+    logits   (1024, 65) = 1024 predictions with 65 possible answers each (one score per character)
+    targets  (1024,)    = 1024 correct answers, one token id per prediction (e.g. "A" -> 0)
+    ```
+
+- so those two tensors are passed to the cross_entropy function and we get our loss...
+
+- we'll leave it here for today. tomorrow we're starting with kv-cache for our transformer, stay around!
+
