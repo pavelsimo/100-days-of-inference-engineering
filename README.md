@@ -3,7 +3,7 @@
 <!-- day-index:start -->
 ## Table of contents
 
-| Day | Topics |
+| Day&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Topics |
 | --- | --- |
 | [Day 1](#day-1) | inference engineering overview, open models, and the inference stack |
 | [Day 2](#day-2) | inference requirements, model selection, fine-tuning and distillation, and performance metrics |
