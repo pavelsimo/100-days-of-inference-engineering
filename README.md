@@ -50,6 +50,7 @@
 | [Day 43](#day-43) | pytorch multihead attention, tensor concatenation, and feedforward networks |
 | [Day 44](#day-44) | pytorch transformer blocks, layer normalization, residual connections, and token and position embeddings |
 | [Day 45](#day-45) | pytorch transformer forward pass, broadcasting position embeddings, and reshaping logits and targets for cross-entropy loss |
+| [Day 46](#day-46) | autoregressive decoding, gemm versus gemv, and per-head kv caching in pytorch multihead attention |
 
 <!-- day-index:end -->
 
@@ -2312,3 +2313,107 @@
 
 - we'll leave it here for today. tomorrow we're starting with kv-cache for our transformer, stay around!
 
+### Day 46
+
+- today we continue with chapter 5 of cuda for llms: "transformer inference in cuda".
+
+- when it comes to transformers training and inference have some important differences.
+
+- during training we already have the whole sequence, so we can predict the next token at all positions in parallel!
+
+- so at inference time why do we generate one token at a time? well... we need to know which token we selected before we can predict the one after it.
+
+- now during inference... every time we add a token, do we really need to compute the keys and values for all the previous tokens again? not really...
+
+- that's where the kv-cache comes in... the goal is to avoid recomputing the keys and values of previously processed tokens during autoregressive generation.
+
+    ![Why do we need a kv-cache?](images/why-do-we-need-a-kv-cache.png)
+
+- remember gemm and gemv from day 41? with the kv-cache we only need one query per head for the new token, so we go from multiplying two matrices (gemm) to multiplying the key matrix by a single query vector (gemv). this is easier to see with code... let's say we have 5 tokens cached and we're processing a new token:
+
+    ```python
+    # without kv-cache, compute projections for all tokens
+    q = x @ W_q  # (6, 128) @ (128, 128)
+    k = x @ W_k  # (6, 128) @ (128, 128)
+    v = x @ W_v  # (6, 128) @ (128, 128)
+    ```
+
+- with kv-cache we only need to do this:
+
+    ```python
+    # compute projections for only 1 token
+    q = x_new @ W_q  # (1, 128) @ (128, 128)
+    k = x_new @ W_k  # (1, 128) @ (128, 128)
+    v = x_new @ W_v  # (1, 128) @ (128, 128)
+    ```
+
+    ![KV Cache: From GEMM to GEMV](images/kv-cache-gemm-gemv.png)
+
+- with the basics out of the way, let's take a look at the re-implementation of our PytorchHead with kv-cache.
+
+    ```python
+    class PytorchHead(nn.Module):
+        def forward(self, x, kv_cache=None):
+            q = self.query(x)
+            k = self.key(x)
+            v = self.value(x)
+
+            if kv_cache is not None:
+                k_cache, v_cache = kv_cache
+                k = torch.cat([k_cache, k], dim=1)
+                v = torch.cat([v_cache, v], dim=1)
+
+            weights = q @ k.transpose(-2, -1) * (k.size(-1) ** -0.5)
+            if kv_cache is None:
+                T = x.size(1)
+                weights = weights.masked_fill(self.mask[:T, :T] == 0, float("-inf"))
+
+            return weights.softmax(dim=-1) @ v, (k, v)
+    ```
+
+- we pass `kv_cache` to the `forward` method so we can keep the cache outside the node.
+
+- here `torch.cat` appends the new key and value to the cache, and `dim=1` makes sure it happens along the token dim., remember `(B, T, head_size)`?
+
+- so let's say our cache so far is `(1, 4, 32)`, with 4 tokens stored, and our new k is `(1, 1, 32)`, then after applying `torch.cat` we get a tensor with dims `(1, 5, 32)`, which now includes the new token...
+
+- the return value of the forward pass is different as well, we're now returning the output along with the updated kv-cache `(k, v)`.
+
+- it's also important to note that our cache grows by one row per generated token.
+
+    ![Head: forward with KV cache](images/pytorch-head-forward-kv-cache.png)
+
+    ```python
+    class PytorchMultiHeadAttention(nn.Module):
+        def forward(self, x, kv_cache=None):
+            outputs = []
+            new_cache = []
+            for i, head in enumerate(self.heads):
+                head_cache = kv_cache[i] if kv_cache is not None else None
+                out, cache = head(x, head_cache)
+                outputs.append(out)
+                new_cache.append(cache)
+
+            return self.proj(torch.cat(outputs, dim=-1)), new_cache
+    ```
+
+- since each attention head has its own learned parameters, it also has its own keys and values...
+
+- what does this mean? well, this means we need a kv-cache per head!
+
+- `head_cache = kv_cache[i] if kv_cache is not None else None` as you may expect, this line retrieves the cache for a particular head. that line is a bit "intense", so here is the same line but easier to read:
+
+    ```python
+    if kv_cache is not None:
+        head_cache = kv_cache[i]
+    else:
+        head_cache = None
+    ```
+
+- `new_cache` also keeps the cache results for each head, and it's important to notice this is not duplicating the tensor data but creating a list with references to those tensors.
+
+- the rest of the code is the same as before, `self.proj` mixes the information from all the heads.
+
+- alright.. we're still not done with the kv-cache implementation, we're still missing the nodes: `PytorchBlock` and `PytorchTransformer`. let's resume tomorrow, stay around!
+
+    ![MultiHeadAttention: forward with KV cache](images/pytorch-multihead-forward-kv-cache.png)
