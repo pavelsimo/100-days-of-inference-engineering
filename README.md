@@ -51,6 +51,7 @@
 | [Day 44](#day-44) | pytorch transformer blocks, layer normalization, residual connections, and token and position embeddings |
 | [Day 45](#day-45) | pytorch transformer forward pass, broadcasting position embeddings, and reshaping logits and targets for cross-entropy loss |
 | [Day 46](#day-46) | autoregressive decoding, gemm versus gemv, and per-head kv caching in pytorch multihead attention |
+| [Day 47](#day-47) | kv caching in pytorch decoder blocks, token positions, prompt prefill, and single-token decoding |
 
 <!-- day-index:end -->
 
@@ -2349,7 +2350,7 @@
 
     ![KV Cache: From GEMM to GEMV](images/kv-cache-gemm-gemv.png)
 
-- with the basics out of the way, let's take a look at the re-implementation of our PytorchHead with kv-cache.
+- with the basics out of the way, let's take a look at the re-implementation of our `PytorchHead` with kv-cache.
 
     ```python
     class PytorchHead(nn.Module):
@@ -2417,3 +2418,118 @@
 - alright.. we're still not done with the kv-cache implementation, we're still missing the nodes: `PytorchBlock` and `PytorchTransformer`. let's resume tomorrow, stay around!
 
     ![MultiHeadAttention: forward with KV cache](images/pytorch-multihead-forward-kv-cache.png)
+
+### Day 47
+
+- today we continue with chapter 5 of cuda for llms: "transformer inference in cuda".
+
+- so yesterday we explained the implementations for the nodes `PytorchHead` and `PytorchMultiHeadAttention`, let's complete the implementation.
+
+- first the kv-cache version of the node `PytorchBlock`. feel free to skip the `__init__` method, the only relevant part is the forward pass.
+
+
+    ```python
+    class PytorchBlock(nn.Module):
+
+        def __init__(self, n_embd, n_head):
+            super().__init__()
+            head_size = n_embd // n_head
+            self.attn = PytorchMultiHeadAttention(n_head, head_size)
+            self.ff = PytorchFeedForward(n_embd)
+            self.ln1 = nn.LayerNorm(n_embd)
+            self.ln2 = nn.LayerNorm(n_embd)
+
+        def forward(self, x, kv_cache=None):
+            out, new_cache = self.attn(self.ln1(x), kv_cache)
+            x = x + out
+            return x + self.ff(self.ln2(x)), new_cache
+    ```
+
+- the only difference is that now the decoder block passes the `kv_cache` along if it is given.
+
+- also, the new token gets added to the updated kv-cache and returned in the output of the forward pass for later use. simple enough... nothing too crazy here :)
+
+    ![Block: forward with KV cache](images/pytorch-block-forward-kv-cache.png)
+
+- the kv-cache version of the node `PytorchTransformer` is the main act of today. here there is a bit more going on... so let's break it down!
+
+    ```python
+    class PytorchTransformer(nn.Module):
+        def forward(self, token_ids, kv_cache=None):
+            T = token_ids.size(1)
+            start = 0
+            if kv_cache is not None:
+                if T != 1:
+                    raise ValueError("decode one token at a time")
+                k, _ = kv_cache[0][0]  # first block, first head
+                start = k.size(1)
+
+            if start + T > block_size:
+                raise ValueError("context window is full")
+
+            positions = torch.arange(start, start + T, device=token_ids.device)
+            tok_emb = self.token_embedding_table(token_ids)
+            pos_emb = self.position_embedding_table(positions)
+            x = tok_emb + pos_emb
+
+            new_cache = []
+            for i, block in enumerate(self.blocks):
+                block_cache = kv_cache[i] if kv_cache is not None else None
+                x, cache = block(x, block_cache)
+                new_cache.append(cache)
+
+            logits = self.lm_head(self.ln_f(x))
+            return logits, new_cache
+
+        def prefill(self, token_ids):
+            return self(token_ids)
+
+        def decode_step(self, token_id, kv_cache):
+            return self(token_id, kv_cache)
+    ```
+
+    ![Transformer: forward with KV cache](images/pytorch-transformer-forward-with-kv-cache.png)
+
+
+- so what does `kv_cache[0][0]` return? it helps to write it as `kv_cache[block_index][head_index]` so we can see what each index represents. 
+
+- remember... our transformer has 8 decoder blocks, so `block_index` is a number between `[0, 7]`. each block has 4 attention heads, so `head_index` is a number between `[0, 3]`. 
+
+- in this case, `kv_cache[0][0]` gives us the cached keys and values `(k, v)` for the first head in the first decoder block. 
+
+- we only need the keys here, so we unpack the pair as `k, _`. the `_` is a common convention for saying i don't care about the value of this variable... 
+
+- once we have `k`, we do `start = k.size(1)`. remember... the shape of `k` is `(B, T, head_size)`, so the size of the second dimension tells us how many tokens we already have in the cache. that is our sequence length `T`... which in this case also gives us the position of the next token, for example:
+
+    ```text
+    token ids = [10, 4, 12, 7]
+    positions = [0, 1, 2, 3]
+    tokens in the cache = 4
+    start = k.size(1) = 4
+    next token position = 4
+    ```
+
+- the loop `for i, block in enumerate(self.blocks):` is the same dance as before... 
+
+- we pass each block `x` and its cache, then append the updated cache to `new_cache` and pass the updated `x` to the next block, and so on...
+
+- finally, how do we call all this stuff? 
+
+- notice how we only pass one token to `model.decode_step()`? well, `model.prefill()` already cached the keys and values for the first 4 tokens... so all we have left to process is `token_5`.
+
+    ```python
+    prompt_tokens = torch.tensor([[10, 4, 12, 7]], device=device)
+    model.eval()
+    with torch.inference_mode():
+        # prefill: process tokens 1 to 4
+        logits, kv_cache = model.prefill(prompt_tokens)
+        token_5 = logits[:, -1, :].argmax(dim=-1, keepdim=True)
+
+        # decode: only pass in token 5
+        logits, kv_cache = model.decode_step(token_5, kv_cache)
+        token_6 = logits[:, -1, :].argmax(dim=-1, keepdim=True)
+    ```
+
+- so, in other words prefill runs the whole prompt once and fills our kv-cache, then the decode_step runs one token plus the cache so it grows by one in each call, pretty nice! :)
+
+- let's leave it here for today... tomorrow we will continue with mixture of experts (moe), stay around!
