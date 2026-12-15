@@ -2533,3 +2533,54 @@
 - so, in other words prefill runs the whole prompt once and fills our kv-cache, then the decode_step runs one token plus the cache so it grows by one in each call, pretty nice! :)
 
 - let's leave it here for today... tomorrow we will continue with mixture of experts (moe), stay around!
+
+### Day 48
+
+- today we continue with chapter 5 of cuda for llms: "transformer inference in cuda".
+
+- our focus today is on mixture of experts (moe). 
+
+- remember the feed-forward layer in our transformer? with moe we swap that layer out for a bunch of feed-forward networks that can run in parallel. we call them "experts".
+
+- those so called "experts" has idential architecture but different learned weights. 
+
+- it's important to understand that experts specialize during training, through learnable parameters. we don't get to say "you handle the cat memes" :)
+
+    ![Transformer with MoE](images/transformer-moe.png)
+
+- the cool thing about moe is that we can add more experts without having to run all of them for every token.
+
+- take [Qwen3-235B-A22B](https://huggingface.co/Qwen/Qwen3-235B-A22B#model-overview) for example. `235B` means it has 235 billion parameters in total. the `A22B` means only 22 billion are active per token. that is about 9.4% of the whole model!
+
+- ok... now if we read the model card for `Qwen3-235B-A22B` we see that:
+
+    ```text
+    Number of Experts: 128
+    Number of Activated Experts: 8
+    ```
+
+- this means the moe router picks 8 out of 128 experts for each token. so we skip the weights of the other 120 experts, pretty cool, right?
+
+- but wait... 8 out of 128 is ~ 6.25%. where did the 9.4% we calculated come from? 
+
+- so... those 22 billion active parameters include the weights of the selected experts plus the weights we use for every token, like the ones in the attention layers, so if you add those up the math works out...
+
+- so far so good, right? 
+
+- ok... so how do we pick which experts to use for each token?   
+
+- we need to follow the algorithm below, and i'm adding an image so this is easy to follow as well.
+
+- router: a linear layer scores each expert for the token.
+
+- softmax: we turn those scores into probabilities.
+
+- top-k selection: we pick the `k` experts with the highest probabilities.
+
+- renormalize: we rescale those probabilities so the weights add up to 1.
+
+- output combination: we run only the experts we picked and add up their weighted outputs.
+
+    ![MoE Routing](images/moe-routing.png)
+
+- let's leave it here for today. tomorrow we will continue with the moe implementation, stay around!
