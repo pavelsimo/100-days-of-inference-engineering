@@ -52,6 +52,7 @@
 | [Day 45](#day-45) | pytorch transformer forward pass, broadcasting position embeddings, and reshaping logits and targets for cross-entropy loss |
 | [Day 46](#day-46) | autoregressive decoding, gemm versus gemv, and per-head kv caching in pytorch multihead attention |
 | [Day 47](#day-47) | kv caching in pytorch decoder blocks, token positions, prompt prefill, and single-token decoding |
+| [Day 48](#day-48) | mixture of experts (moe), active parameters in qwen3-235b-a22b, and top-k routing |
 
 <!-- day-index:end -->
 
@@ -2542,7 +2543,7 @@
 
 - remember the feed-forward layer in our transformer? with moe we swap that layer out for a bunch of feed-forward networks that can run in parallel. we call them "experts".
 
-- those so called "experts" has idential architecture but different learned weights. 
+- those so called "experts" have the same architecture but different learned weights. 
 
 - it's important to understand that experts specialize during training, through learnable parameters. we don't get to say "you handle the cat memes" :)
 
@@ -2583,4 +2584,4 @@
 
     ![MoE Routing](images/moe-routing.png)
 
-- let's leave it here for today. tomorrow we will continue with the moe implementation, stay around!
+- let's leave it here for today. tomorrow we will continue with the moe code implementation, stay around!
