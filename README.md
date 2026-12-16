@@ -53,6 +53,7 @@
 | [Day 46](#day-46) | autoregressive decoding, gemm versus gemv, and per-head kv caching in pytorch multihead attention |
 | [Day 47](#day-47) | kv caching in pytorch decoder blocks, token positions, prompt prefill, and single-token decoding |
 | [Day 48](#day-48) | mixture of experts (moe), active parameters in qwen3-235b-a22b, and top-k routing |
+| [Day 49](#day-49) | moe feed-forward layers in pytorch, per-token routing, and weighted sums of expert outputs |
 
 <!-- day-index:end -->
 
