@@ -2585,3 +2585,119 @@
     ![MoE Routing](images/moe-routing.png)
 
 - let's leave it here for today. tomorrow we will continue with the moe code implementation, stay around!
+
+### Day 49
+
+- today we continue with chapter 5 of cuda for llms: "transformer inference in cuda".
+
+- so yesterday we saw how moe routing works. now let's focus on the `MoEFeedForward` pytorch implementation.
+
+    ```python
+    class MoEFeedForward(nn.Module):
+
+        def __init__(self, n_embd):
+            super().__init__()
+            self.gate = nn.Linear(n_embd, n_experts, bias=True)
+            self.experts = nn.ModuleList([
+                nn.Sequential(
+                    nn.Linear(n_embd, 4 * n_embd),
+                    nn.GELU(),
+                    nn.Linear(4 * n_embd, n_embd)
+                ) for _ in range(n_experts)
+            ])
+    ```
+
+- remember the "gate" and the "experts" we talked about yesterday? 
+
+- in the code above, `self.gate` is the linear layer that acts as our gate, and `self.experts` holds the feed-forward networks, one for each expert...
+
+- the gate scores each expert for a given token, and using those scores we decide which top-k experts get that token. the value of k depends on the model configuration.
+
+- for example, in our transformer `k = 2`, but for `Qwen3-235B-A22B`, `k = 8`.
+
+    ![MoE: __init__](images/moe-init.png)
+
+- the `__init__` is not too different from what we've already seen, linear layers and feed-forward layers... the forward pass is a bit more interesting :)
+
+    ```python
+    class MoEFeedForward(nn.Module):
+
+        def forward(self, x):
+            B, T, C = x.shape
+            x_flat = x.view(B * T, C)
+
+            gate_logits = self.gate(x_flat)
+            gate_probs = torch.nn.functional.softmax(gate_logits, dim=-1)
+
+            topk_probs, topk_indices = torch.topk(gate_probs, top_k, dim=-1)
+            topk_probs = topk_probs / topk_probs.sum(dim=-1, keepdim=True)
+
+            combined = torch.zeros_like(x_flat)
+
+            for i in range(x_flat.shape[0]):
+                token_output = torch.zeros(C, device=x_flat.device)
+                for j in range(top_k):
+                    expert_idx = topk_indices[i, j]
+                    expert_prob = topk_probs[i, j]
+                    expert_output = self.experts[expert_idx](x_flat[i:i+1])
+                    token_output += expert_prob * expert_output.squeeze(0)
+                combined[i] = token_output
+
+            return combined.view(B, T, C)
+    ```
+
+    ![MoE: forward](images/moe-forward.png)
+
+- the first line that deserves attention: `x_flat = x.view(B * T, C)`
+
+- so why do we flatten `x`? `self.gate` can already handle `(B, T, C)`, but putting each token in its own row makes it easier to loop over all the tokens in the batch. let's see an example...
+
+- before flattening:
+
+    ```text
+    sequence 0
+        "i"     [0.12, 0.34, ..., 0.56]
+        "love"  [0.45, 0.67, ..., 0.89]
+        "cats"  [0.23, 0.78, ..., 0.12]
+
+    sequence 1
+        "you"   [0.56, 0.34, ..., 0.78]
+        "love"  [0.89, 0.12, ..., 0.45]
+        "dogs"  [0.34, 0.56, ..., 0.67]
+    ```
+
+- after flattening:
+
+    ```text
+    row 0    "i"     [0.12, 0.34, ..., 0.56]
+    row 1    "love"  [0.45, 0.67, ..., 0.89]
+    row 2    "cats"  [0.23, 0.78, ..., 0.12]
+    row 3    "you"   [0.56, 0.34, ..., 0.78]
+    row 4    "love"  [0.89, 0.12, ..., 0.45]
+    row 5    "dogs"  [0.34, 0.56, ..., 0.67]
+    ```
+
+- btw... did you notice how "love" has different values in the two sequences? both start with the same embedding, but during self-attention the first "love" picks up information from "i" and the second from "you". so by the time the router sees them, their vectors can be different.
+
+- for example: with 2 sequences of 3 tokens each, `x.view(B * T, C)` gives us 6 rows with 128 features each.
+
+- ok so what is next? `gate_logits = self.gate(x_flat)` gives us 8 scores per token, one for each expert. then we call `softmax` with `dim=-1` to turn those scores into probabilities that add up to 1 in each row.
+
+- `topk_probs, topk_indices = torch.topk(gate_probs, top_k, dim=-1)` gives us the 2 highest probabilities per row and the indices of those experts. we then renormalize the 2 probabilities so they add up to 1...
+
+- with this block we iterate through each token, x_flat.shape[0] in our example above is 6. 
+
+    ```python
+    for i in range(x_flat.shape[0]):
+        token_output = torch.zeros(C, device=x_flat.device)
+    ```
+
+- then for the selected experts we combine their "expert" outputs, whatever that means :)
+
+    ```python
+    for j in range(top_k):
+        # ...
+        token_output += expert_prob * expert_output.squeeze(0)
+    ```
+
+- alright, we covered the most important points. tomorrow we are going back to the cuda side of things... stay around!
