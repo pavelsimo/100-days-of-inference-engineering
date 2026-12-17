@@ -1,7 +1,8 @@
 # 100 days of Inference Engineering
 
 <!-- day-index:start -->
-## Table of contents
+<details markdown="1">
+<summary><strong>Table of contents</strong></summary>
 
 | Day&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | Topics |
 | --- | --- |
@@ -55,6 +56,7 @@
 | [Day 48](#day-48) | mixture of experts (moe), active parameters in qwen3-235b-a22b, and top-k routing |
 | [Day 49](#day-49) | moe feed-forward layers in pytorch, per-token routing, and weighted sums of expert outputs |
 
+</details>
 <!-- day-index:end -->
 
 ### Day 1
@@ -2678,9 +2680,7 @@
     row 5    "dogs"  [0.34, 0.56, ..., 0.67]
     ```
 
-- btw... did you notice how "love" has different values in the two sequences? both start with the same embedding, but during self-attention the first "love" picks up information from "i" and the second from "you". so by the time the router sees them, their vectors can be different.
-
-- for example: with 2 sequences of 3 tokens each, `x.view(B * T, C)` gives us 6 rows with 128 features each.
+- btw... did you notice how "love" has different values in the two sequences? both start with the same embedding, but during self-attention the first "love" picks up information from "i" and the second from "you". so by the time the moe router sees them, their vectors can be different...
 
 - ok so what is next? `gate_logits = self.gate(x_flat)` gives us 8 scores per token, one for each expert. then we call `softmax` with `dim=-1` to turn those scores into probabilities that add up to 1 in each row.
 
@@ -2693,7 +2693,7 @@
         token_output = torch.zeros(C, device=x_flat.device)
     ```
 
-- then for the selected experts we combine their "expert" outputs, whatever that means :)
+- then for the selected experts we combine their "expert" outputs :)
 
     ```python
     for j in range(top_k):
@@ -2702,3 +2702,38 @@
     ```
 
 - alright, we covered the most important points. tomorrow we are going back to the cuda side of things... stay around!
+
+### Day 50
+
+- today we started chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- before we go on any optimization "adventure", it makes sense to take a step back and establish a baseline...
+
+- why? well... say you test your super-duper optimized kernel and it takes 10 microseconds to run.
+
+- so, did we actually make it faster?
+
+- hmm... did it take 20 microseconds before, or 5? see what i mean? we need a reference point, and that is our baseline.
+
+- nvidia provides two primary profiling tools: nsight compute (ncu) and nsight systems (nsys).
+
+    ![Profiling CUDA kernels](images/profiling-cuda-kernels.png)
+
+- remember our "imaginary" kernel that took 10 microseconds to run? 
+
+- with nsight compute (ncu) we can take a closer look at that kernel and check things like occupancy, memory throughput, compute utilization and register pressure, etc.
+
+- cool... but what if we want to know what happens in between kernel launches? 
+
+- for that we have nsight systems (nsys). it gives us a timeline of the whole application. 
+
+- we can see the order in which we launch the kernels, which cuda streams they run on, and when the cpu has to wait for the gpu.
+
+- the following `ncu` command generates a detailed report that we can use for profiling our kernels:
+
+    ```shell
+    ncu --set full -o output_profile ./your_program
+    ```
+
+- i will leave it here for today. tomorrow we will start going through the cuda optimizations one by one. first on the list: gemv. stay around!
+
