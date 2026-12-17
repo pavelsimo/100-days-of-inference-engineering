@@ -55,6 +55,7 @@
 | [Day 47](#day-47) | kv caching in pytorch decoder blocks, token positions, prompt prefill, and single-token decoding |
 | [Day 48](#day-48) | mixture of experts (moe), active parameters in qwen3-235b-a22b, and top-k routing |
 | [Day 49](#day-49) | moe feed-forward layers in pytorch, per-token routing, and weighted sums of expert outputs |
+| [Day 50](#day-50) | performance baselines, cuda kernel profiling with nsight compute, and application timelines with nsight systems |
 
 </details>
 <!-- day-index:end -->
