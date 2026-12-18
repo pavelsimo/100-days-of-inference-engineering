@@ -2853,7 +2853,7 @@
                          = n/6 flops/byte
     ```
 
-- so what do we have so far? for large `n`, the arithmetic intensity is...
+- so what do we have so far? the arithmetic intensity is...
 
     ```text
     gemv ~ 0.5 flops/byte
