@@ -2738,3 +2738,146 @@
 
 - i will leave it here for today. tomorrow we will start going through the cuda optimizations one by one. first on the list: gemv. stay around!
 
+### Day 51
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- my plans today was to focus on cuda for today but then decided to enter the arithmetic intensity rabbit hole, bear with me... :)
+
+- remember gemm from day 41? we multiply two matrices. with gemv we multiply a matrix by a vector.
+
+- gemm and gemv might be cousins... but why are their workloads different on the gpu?
+
+- when something is not super intuitive, do the math...
+
+- ok... so meet our new best friend, arithmetic intensity. it answers one simple question... how many floating-point operations (flops) do we get for each byte we move?
+
+    ```text
+    arithmetic intensity = flops / bytes transferred
+    ```
+
+- btw... did you notice that "ai" is short for arithmetic intensity, no way that is an accident! :)
+
+- so first we'll count the flops for gemv and gemm. then we'll count how many bytes each one reads and writes (bytes transfer).
+
+- let's take an `m x n` matrix `A` and a vector `x`.
+
+    ```text
+       A         x
+    [ 1  2 ]   [ 1 ]
+    [ 3  4 ]   [ 2 ]
+    ```
+
+- so what are all the multiplications and additions we need to do?
+
+    ```text
+    row 0:  (1 * 1) + (2 * 2) = 1 + 4 = 5
+    row 1:  (3 * 1) + (4 * 2) = 3 + 8 = 11
+    ```
+
+- so if we count all the multiplications and additions, we get...
+
+    ```text
+    row 0:  2 multiplications + 1 addition  = 3 flops
+    row 1:  2 multiplications + 1 addition  = 3 flops
+
+    total:  4 multiplications + 2 additions = 6 flops
+    ```
+
+- see the pattern? each row requires `n` multiplications and `n - 1` additions...
+
+- so we can generalize, if we have `m` rows our total number of floating point operations is: 
+
+    ```text
+    m * (n + n - 1)
+    mn + mn - m
+    flops = 2mn - m
+    ```
+
+- now let's do the same for gemm with two `2 x 2` matrices.
+
+    ```text
+       A          B            C
+    [ 1  2 ]   [ 1  3 ]   [  5  11 ]
+    [ 3  4 ]   [ 2  4 ]   [ 11  25 ]
+    ```
+
+- each of the 4 elements in `C` takes 2 multiplications and 1 addition. that's `4 * (2 + 1) = 12` flops.
+
+- so if `A` is `m x k` and `B` is `k x n`, we have `m * n` elements in `C`. each one takes `k` multiplications and `k - 1` additions.
+
+    ```text
+    m * n * (k + k - 1)
+    mnk + mnk - mn
+    flops = 2mnk - mn
+    ```
+
+- so what do we have so far? `2mn - m` flops for gemv and `2mnk - mn` flops for gemm.
+
+- ok... how many bytes do we transfer for gemv? we're using fp32, so each value takes 4 bytes.
+
+- let's say `m = n`. we read the matrix and the vector once and write the result once.
+
+    ```text
+    read  A (n x n) = 4n^2 bytes
+    read  x (n x 1) = 4n bytes
+    write y (n x 1) = 4n bytes
+
+    total = 4n^2 + 4n + 4n = 4n^2 + 8n bytes
+    ```
+
+- so what's the arithmetic intensity for gemv? for large `n`, the `n^2` terms dominate...
+
+    ```text
+    arithmetic intensity = (2n^2 - n) / (4n^2 + 8n)
+                         ~ 2n^2 / 4n^2
+                         = 0.5 flops/byte
+    ```
+
+- and for gemm? let's say `m = n = k`. we read `A` and `B` once and write `C` once.
+
+    ```text
+    read  A (n x n) = 4n^2 bytes
+    read  B (n x n) = 4n^2 bytes
+    write C (n x n) = 4n^2 bytes
+
+    total = 4n^2 + 4n^2 + 4n^2 = 12n^2 bytes
+    ```
+
+- so for large `n` we get...
+
+    ```text
+    arithmetic intensity = (2n^3 - n^2) / 12n^2
+                         ~ 2n^3 / 12n^2
+                         = n/6 flops/byte
+    ```
+
+- so what do we have so far? for large `n`, the arithmetic intensity is...
+
+    ```text
+    gemv ~ 0.5 flops/byte
+    gemm ~ n/6 flops/byte
+    ```
+
+- ok... but what does that mean for gemv? for every 4 bytes we load from `A`, we do about `0.5 flops/byte * 4 bytes = 2 flops`. that's one multiplication and one addition.
+
+- now let's start with `n = 768` and keep doubling it. what happens?
+
+    ```text
+    arithmetic intensity (flops/byte)
+
+    n = 768  | gemv 0.5 | gemm 128
+    n = 1536 | gemv 0.5 | gemm 256
+    n = 3072 | gemv 0.5 | gemm 512
+    n = 6144 | gemv 0.5 | gemm 1024
+    ```
+
+- see the pattern? gemv stays at about `0.5` flops/byte, but the arithmetic intensity for gemm doubles every time...
+
+- with gemv, the gpu usually spends more time moving data than doing the math. that is why gemv is memory bound.
+
+- with gemm we reuse the same values over and over, so for big enough matrices the math itself becomes the bottleneck. that is when gemm is compute bound.
+
+- so would faster math help both kernels equally? not really. it speeds up a compute-bound gemm, but gemv barely cares, since we're already waiting on memory.
+
+    ![Arithmetic Intensity: GEMV vs GEMM](images/ai-gemv-vs-gemm.png)
