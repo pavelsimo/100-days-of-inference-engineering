@@ -2743,7 +2743,7 @@
 
 - today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
 
-- my plan today was to focus on cuda for today but then decided to enter the arithmetic intensity rabbit hole, bear with me... :)
+- my plan was to focus on cuda for today but then decided to enter the arithmetic intensity rabbit hole, bear with me... :)
 
 - remember gemm from day 41? we multiply two matrices. with gemv we multiply a matrix by a vector.
 
