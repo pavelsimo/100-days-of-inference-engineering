@@ -2751,7 +2751,7 @@
 
 - when something is not super intuitive, do the math...
 
-- ok... so meet our new best friend, arithmetic intensity. it answers one simple question... how many floating-point operations (flops) do we get for each byte we move?
+- ok... so meet our new best friend, arithmetic intensity. it answers one simple question... how many floating point operations (flops) do we get for each byte we move?
 
     ```text
     arithmetic intensity = flops / bytes transferred
@@ -2759,7 +2759,7 @@
 
 - btw... did you notice that "ai" is short for arithmetic intensity, no way that is an accident! :)
 
-- so first we'll count the flops for gemv and gemm. then we'll count how many bytes each one reads and writes (bytes transfer).
+- so first we'll count the flops for gemv and gemm. then we'll count how many bytes each one reads and writes (bytes transferred).
 
 - let's take an `m x n` matrix `A` and a vector `x`.
 
@@ -2877,7 +2877,7 @@
 
 - with gemv, the gpu usually spends more time moving data than doing the math. that is why gemv is memory bound.
 
-- with gemm we reuse the same values over and over, so for big enough matrices the math itself becomes the bottleneck. that is when gemm is compute bound.
+- with gemm we reuse the same values over and over, so for big enough matrices the math itself becomes the bottleneck. that is why gemm is compute bound.
 
 - so would faster math help both kernels equally? not really. it speeds up a compute-bound gemm, but gemv barely cares, since we're already waiting on memory.
 
