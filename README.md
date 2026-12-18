@@ -2860,7 +2860,7 @@
     gemm ~ n/6 flops/byte
     ```
 
-- ok... but what does that mean for gemv? for every 4 bytes we load from `A`, we do about `0.5 flops/byte * 4 bytes = 2 flops`. that's one multiplication and one addition.
+- ok... but what does that mean for gemv? for every 4 bytes we load from `A`, we do about `0.5 flops/byte * 4 bytes = 2 flops`.
 
 - now let's start with `n = 768` and keep doubling it. what happens?
 
