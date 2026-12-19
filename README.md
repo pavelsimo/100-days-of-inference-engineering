@@ -2882,3 +2882,83 @@
 - so would faster math help both kernels equally? not really. it speeds up a compute-bound gemm, but gemv barely cares, since we're already waiting on memory.
 
     ![Arithmetic Intensity: GEMV vs GEMM](images/ai-gemv-vs-gemm.png)
+
+### Day 52
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- let's start with a naive implementation of gemv in cuda. one thread per row...
+
+    ```c
+    __global__ void gemv(float* A, float* x, float* y, int M, int N) {
+        int row = blockIdx.x * blockDim.x + threadIdx.x;
+        if (row < M) {
+            float sum = 0.0f;
+            for (int col = 0; col < N; ++col) {
+                sum += A[row * N + col] * x[col];
+            }
+            y[row] = sum;
+        }
+    }
+    ```
+
+- nothing special here, each thread computes the dot product of its row and `x` and stores it in `y[row]`. that's it!
+
+- so what's the issue with this solution then?
+
+- the issue is the memory access pattern... let's take a closer look at the part that reads matrix A: `A[row * N + col]`
+
+    ![GEMV: Why columns reads are slow?](images/gemv-why-columns-reads-are-slow.png)
+
+- notice the `row * N` part? let's say `N = 8192`. what does each thread read when `col = 0`?
+
+    ```text
+    offsets from the start of A
+
+    thread 0 -> A[0]     (+0 bytes)
+    thread 1 -> A[8192]  (+32,768 bytes)
+    thread 2 -> A[16384] (+65,536 bytes)
+    thread 3 -> A[24576] (+98,304 bytes)
+    ```
+
+- see the jump? consecutive threads read values `8192` floats apart. with fp32, that's `8192 * 4 = 32,768` bytes apart.
+
+- you might be wondering... what's the issue with jumping around? 
+
+- well... there's this thing called "memory coalescing". the gpu tries to combine memory accesses from threads in a warp into as few transactions as possible.
+
+- so... the gpu accesses global memory in aligned chunks of 32 bytes. hold onto this for a moment, we'll be back...
+
+- just in case you didn't know... cuda groups threads into warps. think of a warp as a cult of threads, they're always in groups of 32, and they only like to hang out with their neighbors :)
+
+    ```text
+    warp 0 - threads [0-31]
+    warp 1 - threads [32-63]
+    warp 2 - threads [64-95]
+    ```
+
+- so why bring up warps? that's where memory coalescing happens.
+
+- let's say all 32 threads read one float each, side by side in memory. if the first float starts on a 32-byte boundary, the gpu can serve the whole warp in just 4 memory transactions.
+
+- why 4? remember those 32-byte chunks?
+
+    ```text
+    1 fp32 float = 4 bytes
+    1 transaction = 32 bytes = 8 floats
+
+    transaction 1 -> threads 0-7
+    transaction 2 -> threads 8-15
+    transaction 3 -> threads 16-23
+    transaction 4 -> threads 24-31
+
+    32 floats / 8 floats per transaction = 4 transactions
+    ```
+
+    ![Cache lines](images/cache-lines.png)
+
+- remember that jump of `8192` floats? those reads are uncoalesced. we might need 32 transactions just to use one float from each chunk, not nice... :(
+
+- so how do we fix this? will our 32 threads finally get to hang out with their neighbors? 
+
+- tune in tomorrow for the next episode :)
