@@ -57,6 +57,7 @@
 | [Day 49](#day-49) | moe feed-forward layers in pytorch, per-token routing, and weighted sums of expert outputs |
 | [Day 50](#day-50) | performance baselines, cuda kernel profiling with nsight compute, and application timelines with nsight systems |
 | [Day 51](#day-51) | arithmetic intensity of gemv and gemm, memory-bound versus compute-bound kernels |
+| [Day 52](#day-52) | naive cuda gemv, warps, and coalesced versus strided memory access |
 
 </details>
 <!-- day-index:end -->
@@ -2962,3 +2963,106 @@
 - so how do we fix this? will our 32 threads finally get to hang out with their neighbors? 
 
 - tune in tomorrow for the next episode :)
+
+### Day 53
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- yesterday we explained the issue with the naive gemv implementation. today we'll fix it with coalesced memory access.
+
+- here is the code for the coalesced version:
+
+    ```c
+    __global__ void gemv(float* A, float* x, float* y, int M, int N) {
+        assert(blockDim.x == warpSize);
+
+        int row = blockIdx.x;
+        if (row >= M) {
+            return;
+        }
+        
+        int tid = threadIdx.x;
+        float partial_sum = 0.0f;
+        for (int col = tid; col < N; col += blockDim.x) {
+            partial_sum += A[row * N + col] * x[col];
+        }
+
+        float sum = warp_reduce_sum(partial_sum);
+        if (tid == 0) {
+            y[row] = sum;
+        }
+    }
+    ```
+
+- so what changed? in the naive version, one thread processed an entire row of `A` to compute `y[row]`, and the downside is that threads end up reading from memory locations that are far apart, which leads to wasted transactions.
+
+- for the coalesced version, we have a block of 32 threads, exactly one warp, working together on that same row to compute a single output element.
+
+- there are a few things to note. first, we iterate over the cols while `col < N`.
+
+- each thread starts at its own thread id column (tid), then all 32 threads start jumping like rabbits... with a stride of 32 columns in each iteration...
+
+- why are we doing this sort of weird setup? well... if you notice, each thread has a different starting point, their own thread id, and since they jump by the same constant amount, they won't overlap!
+
+- this is great because they can work on their own without touching the intermediate results of other threads, and once we're done we just need to combine their results... more on that in a minute.
+
+- so here's what is actually happening. in this example, we have two blocks, one per row, with 64 cols each. the important thing to notice is that we're working in individual blocks. thread 0 of block 0 is a different thread from thread 0 of block 1, so each block has its own set of 32 partial sums. this is really important.
+
+    ```text
+    block 0 -> row 0 -> y[0]
+
+    step 0 (columns 0-31)
+    thread 0 -> partial_sum += A[0] * x[0]
+    thread 1 -> partial_sum += A[1] * x[1]
+    thread 2 -> partial_sum += A[2] * x[2]
+    thread 3 -> partial_sum += A[3] * x[3]
+
+    step 1 (columns 32-63)
+    thread 0 -> partial_sum += A[32] * x[32]
+    thread 1 -> partial_sum += A[33] * x[33]
+    thread 2 -> partial_sum += A[34] * x[34]
+    thread 3 -> partial_sum += A[35] * x[35]
+
+    block 1 -> row 1 -> y[1]
+
+    step 0 (columns 0-31)
+    thread 0 -> partial_sum += A[64] * x[0]
+    thread 1 -> partial_sum += A[65] * x[1]
+    thread 2 -> partial_sum += A[66] * x[2]
+    thread 3 -> partial_sum += A[67] * x[3]
+
+    step 1 (columns 32-63)
+    thread 0 -> partial_sum += A[96] * x[32]
+    thread 1 -> partial_sum += A[97] * x[33]
+    thread 2 -> partial_sum += A[98] * x[34]
+    thread 3 -> partial_sum += A[99] * x[35]
+    ```
+
+- i want you to pay attention to the sequence of threads and where they land. for example, at step 0, threads 0, 1, 2, and 3 read neighboring columns, this is good... coalescing!
+
+- ok... now we have 32 partial sums per row for each block. how do we combine them into a single value for `y[row]`? for that we use warp level sum reduction. 
+
+    ![GEMV: coalesced](images/gemv-coalesced.png)
+
+- here is the spell :)
+
+    ```c
+    __device__ __forceinline__ float warp_reduce_sum(float val) {
+        for (int offset = warpSize / 2; offset > 0; offset /= 2) {
+            val += __shfl_down_sync(0xffffffff, val, offset);
+        }
+        return val;
+    }
+    ```
+
+- i have to confess, the first time i saw this code i was like... what the hell? haha. to make your life a bit easier, have a look at the image below. 
+
+- `__shfl_down_sync` lets threads in the same warp share values through registers. in our gemv example, thread 0 starts by adding the partial sum from thread 16 to its own value...
+
+    ![Warp-level sum reduction](images/warp-level-sum-reduction.png)
+
+- once you've summed all the partial sums with our shuffle, the answer for the row (for that block) will be stored in the final sum of lane 0. 
+
+- that's because of how we use `__shfl_down_sync` together with `+=`. see the image again.
+
+- let's leave it here for today. tomorrow we'll profile both solutions to understand a bit more about what's going on...
