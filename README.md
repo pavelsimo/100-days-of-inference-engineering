@@ -58,6 +58,7 @@
 | [Day 50](#day-50) | performance baselines, cuda kernel profiling with nsight compute, and application timelines with nsight systems |
 | [Day 51](#day-51) | arithmetic intensity of gemv and gemm, memory-bound versus compute-bound kernels |
 | [Day 52](#day-52) | naive cuda gemv, warps, and coalesced versus strided memory access |
+| [Day 53](#day-53) | coalesced cuda gemv, one warp per row, and sum reduction with warp shuffles |
 
 </details>
 <!-- day-index:end -->
