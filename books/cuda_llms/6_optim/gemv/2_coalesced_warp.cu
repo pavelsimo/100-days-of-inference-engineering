@@ -30,8 +30,8 @@ __global__ void gemv(float* A, float* x, float* y, int M, int N) {
 }
 
 int main() {
-    int M = 1024;
-    int N = 1024;
+    int M = 16384;
+    int N = 8192;
 
     float *hA = (float*)malloc(M * N * sizeof(float));
     float *hx = (float*)malloc(N * sizeof(float));

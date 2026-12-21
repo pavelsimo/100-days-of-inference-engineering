@@ -6,3 +6,6 @@ _site/
 
 # Data directory for CUDA LLMs
 books/cuda_llms/4_mnist/data
+
+# GEMV binaries and Nsight Compute results
+books/cuda_llms/6_optim/gemv/profiles/

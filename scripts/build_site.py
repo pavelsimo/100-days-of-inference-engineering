@@ -26,6 +26,7 @@ IMAGE_DIR = ROOT / "images"
 IMAGE_EXTS = {".png", ".gif", ".jpg", ".jpeg", ".svg", ".webp"}
 
 MD_EXTENSIONS = [
+    "md_in_html",
     "tables",
     "mdx_truly_sane_lists",  # GitHub-style 2-space nested lists
     "toc",

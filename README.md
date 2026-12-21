@@ -3067,3 +3067,93 @@
 - that's because of how we use `__shfl_down_sync` together with `+=`. see the image again.
 
 - let's leave it here for today. tomorrow we'll profile both solutions to understand a bit more about what's going on...
+
+### Day 54
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- let's pick up where we left off yesterday and profile both gemv kernels, the naive one and the coalesced one.
+
+- i profiled both kernels on my rtx 5090 using a setup similar to the one in the book, with the same input size (`M = 16384`, `N = 8192`).
+
+- here's the `ncu` command i used:
+
+    ```shell
+    ncu --set full \
+        --section SpeedOfLight_HierarchicalDoubleRooflineChart \
+        --section MemoryWorkloadAnalysis \
+        --section Occupancy \
+        --kernel-name gemv \
+        --page details --print-summary per-kernel \
+        --export profiles/1_naive.ncu-rep --force-overwrite \
+        profiles/1_naive
+    ```
+
+- these are the results for both kernels.
+
+    ```text
+    --- Naive GEMV (uncoalesced) ---
+    Duration                     0.912 ms
+    DRAM Throughput               33.7 %
+    L1/TEX Cache Throughput       99.5 %
+    Compute (SM) Throughput        4.5 %
+    Achieved Occupancy            16.7 %
+
+    --- Coalesced Warp GEMV ---
+    Duration                     0.469 ms  (1.95x speedup)
+    DRAM Throughput               65.3 %
+    L1/TEX Cache Throughput       10.5 %
+    Compute (SM) Throughput        8.9 %
+    Achieved Occupancy            47.3 %
+    ```
+
+- so let's break this down! 
+
+- what is `l1/tex`? l1 here stands for level 1 cache on the gpu. its job is to keep recently used data close to the threads. this also happens to handle texture data, which explains the tex.
+
+- the book makes an excellent observation about `l1/text`, note the naive kernel hit `99.5%` `l1/tex throughput`. sounds great, right? 
+
+- well... a busy pipeline doesn't mean we're using it efficiently.
+
+- remember those uncoalesced reads from day 52? for the naive version we ended up doing a lot of wasted transactions, the warps are not taking full advantage of the cache lines, using a small fraction of each.
+
+- dram throughput tells us how much of the available memory bandwidth we're using, so if you notice this percentage is much lower in the naive version. that's because the transactions are less full and poorly utilized. 
+
+- on the contrary, for the coalesced version... this number is much higher because of the coalescing, since each transaction is fuller.
+
+- this brings us to an extremely important profiling lesson to keep in mind, as the book puts it "high utilization of one unit, does not mean good performance"
+
+- finally... i increased the number of threads per block from `256` to `1024` and the naive kernel got slower... that got me thinking hmm why? the book uses 1024 threads per block, so the naive version looks much worse than the coalesced one in their example, note that with 1024 threads it took 3.85 ms, and with 256 only 0.91 ms:
+
+    ```text
+    --- Naive GEMV (uncoalesced) ---
+    Duration                     3.855 ms
+    DRAM Throughput                8.0 %
+    L1/TEX Cache Throughput       93.8 %
+    Compute (SM) Throughput        1.1 %
+    Achieved Occupancy            65.8 %
+    ```
+
+- so what changed? remember we have one thread per row in the naive version...
+
+    ```text
+    16384 rows / 256 threads per block  = 64 blocks
+    16384 rows / 1024 threads per block = 16 blocks
+    ```
+
+- so why was it faster with 256 threads per block? my 5090 has ~170 sms, so more blocks mean more work can be distributed across sms, so more work can be shared...
+
+- so how about with 128 threads? now for that matrix we get `16384 rows / 128 threads per block = 128`, so we can keep up to 128 sms busy, and this helps make the naive solution faster... to the point where it's almost approximating the coalesced one, which in our current implementation uses 32 threads per block:
+
+    ```text
+    --- Naive GEMV (uncoalesced) ---
+    Duration                     0.544 ms
+    DRAM Throughput               56.3 %
+    L1/TEX Cache Throughput       88.1 %
+    Compute (SM) Throughput        7.6 %
+    Achieved Occupancy             8.3 %
+    ```
+
+- this is a good place to stop for today, i wanted to make it really clear how important it is to have more blocks doing work. tomorrow we'll continue with an improvement for gemv addressing that block limitation of our current solution so far.
+
+    ![Profiling GEMV: Naive vs. Coalesced](images/profiling-gemv-naive-vs-coalesced.png)
