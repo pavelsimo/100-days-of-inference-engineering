@@ -59,6 +59,7 @@
 | [Day 51](#day-51) | arithmetic intensity of gemv and gemm, memory-bound versus compute-bound kernels |
 | [Day 52](#day-52) | naive cuda gemv, warps, and coalesced versus strided memory access |
 | [Day 53](#day-53) | coalesced cuda gemv, one warp per row, and sum reduction with warp shuffles |
+| [Day 54](#day-54) | profiling naive and coalesced gemv with nsight compute, l1/tex and dram throughput, and the impact of block size on performance |
 
 </details>
 <!-- day-index:end -->
