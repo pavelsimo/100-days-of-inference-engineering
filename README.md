@@ -3110,21 +3110,23 @@
 
 - so let's break this down! 
 
-- what is `l1/tex`? l1 here stands for level 1 cache on the gpu. its job is to keep recently used data close to the threads. this also happens to handle texture data, which explains the tex.
+- what is `l1/tex`? l1 here stands for level 1 cache on the gpu. its job is to keep recently used data close to the threads. this also happens to handle texture data, thus the tex.
 
-- the book makes an excellent observation about `l1/text`, note the naive kernel hit `99.5%` `l1/tex throughput`. sounds great, right? 
+- the book makes an excellent observation about `l1/tex`, note the naive kernel hit `99.5%` `l1/tex throughput`. sounds great, right? 
 
 - well... a busy pipeline doesn't mean we're using it efficiently.
 
 - remember those uncoalesced reads from day 52? for the naive version we ended up doing a lot of wasted transactions, the warps are not taking full advantage of the cache lines, using a small fraction of each.
 
-- dram throughput tells us how much of the available memory bandwidth we're using, so if you notice this percentage is much lower in the naive version. that's because the transactions are less full and poorly utilized. 
+- dram throughput tells us how much of the available memory bandwidth we're using, "useful bandwidth", so you'll notice that this percentage is much lower in the naive version. that's because the memory transactions are less full and poorly utilized. 
 
-- on the contrary, for the coalesced version... this number is much higher because of the coalescing, since each transaction is fuller.
+- on the contrary, for the coalesced version, this number is much higher because of the coalescing, since each memory transaction is fuller...
 
 - this brings us to an extremely important profiling lesson to keep in mind, as the book puts it "high utilization of one unit, does not mean good performance"
 
-- finally... i increased the number of threads per block from `256` to `1024` and the naive kernel got slower... that got me thinking hmm why? the book uses 1024 threads per block, so the naive version looks much worse than the coalesced one in their example, note that with 1024 threads it took 3.85 ms, and with 256 only 0.91 ms:
+- finally, i tried increasing the number of threads per block from `256` to `1024` and the naive kernel got slower... 
+
+- that got me thinking hmm why? the book uses 1024 threads per block, so the naive version looks much worse than the coalesced one in their example, note that with 1024 threads it took 3.85 ms, and with 256 only 0.91 ms:
 
     ```text
     --- Naive GEMV (uncoalesced) ---
@@ -3142,9 +3144,11 @@
     16384 rows / 1024 threads per block = 16 blocks
     ```
 
-- so why was it faster with 256 threads per block? my 5090 has ~170 sms, so more blocks mean more work can be distributed across sms, so more work can be shared...
+- why was it faster with 256 threads per block? my 5090 has ~170 sms, and with 64 blocks instead of 16 we can spread the work across more of them.
 
-- so how about with 128 threads? now for that matrix we get `16384 rows / 128 threads per block = 128`, so we can keep up to 128 sms busy, and this helps make the naive solution faster... to the point where it's almost approximating the coalesced one, which in our current implementation uses 32 threads per block:
+- so... can we keep going? what if we drop to `128` threads per block? that gives us `16384 / 128 = 128` blocks, enough to keep up to 128 sms busy...
+
+- now the naive kernel is down to `0.544 ms`, pretty close to the `0.469 ms` we got with the coalesced version using 32 threads per block.
 
     ```text
     --- Naive GEMV (uncoalesced) ---
