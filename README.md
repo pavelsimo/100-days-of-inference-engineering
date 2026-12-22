@@ -3195,6 +3195,7 @@
         if (tid == 0) {
             y[row] = sum;
         }
+    }
     ```
 
 - if you look at this code, it looks exactly the same as the gemv version we saw before, but now we call a different method... `block_reduce_sum`.
