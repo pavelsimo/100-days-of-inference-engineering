@@ -18,12 +18,12 @@ __global__ void gemv(float* A, float* x, float* y, int M, int N) {
     }
     
     int tid = threadIdx.x;
-    float sum = 0.0f;
+    float partial_sum = 0.0f;
     for (int col = tid; col < N; col += blockDim.x) {
-        sum += A[row * N + col] * x[col];
+        partial_sum += A[row * N + col] * x[col];
     }
 
-    sum = warp_reduce_sum(sum);
+    float sum = warp_reduce_sum(partial_sum);
     if (tid == 0) {
         y[row] = sum;
     }

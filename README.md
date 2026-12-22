@@ -60,6 +60,7 @@
 | [Day 52](#day-52) | naive cuda gemv, warps, and coalesced versus strided memory access |
 | [Day 53](#day-53) | coalesced cuda gemv, one warp per row, and sum reduction with warp shuffles |
 | [Day 54](#day-54) | profiling naive and coalesced gemv with nsight compute, l1/tex and dram throughput, and the impact of block size on performance |
+| [Day 55](#day-55) | cuda gemv with multiple warps per row, block-level sum reduction with shared memory, and thread synchronization |
 
 </details>
 <!-- day-index:end -->
@@ -3162,3 +3163,101 @@
 - this is a good place to stop for today, i wanted to make it really clear how important it is to have more blocks doing work. tomorrow we'll continue with an improvement for gemv addressing that block limitation of our current solution so far.
 
     ![Profiling GEMV: Naive vs. Coalesced](images/profiling-gemv-naive-vs-coalesced.png)
+
+### Day 55
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- yesterday we saw that increasing the number of blocks can help increase the amount of work the gpu can do in parallel.
+
+- so far, our coalesced code keeps the number of threads per block at just 32 threads (a single warp).
+
+- that's no accident: in cuda, warps are "special", and threads within the same warp can communicate really easily with each other through registers using warp shuffle instructions.
+
+- if we want to increase the number of threads per block (128, 256, etc.), we need to find a way to reduce values across multiple warps within the same block.
+
+- ok... so let's have a look at the code using more than one warp (32+ threads).
+
+    ```c
+    __global__ void gemv(float* A, float* x, float* y, int M, int N) {
+        int row = blockIdx.x;
+        if (row >= M) {
+            return;
+        }
+        
+        int tid = threadIdx.x;
+        float partial_sum = 0.0f;
+        for (int col = tid; col < N; col += blockDim.x) {
+            partial_sum += A[row * N + col] * x[col];
+        }
+
+        float sum = block_reduce_sum(partial_sum);
+        if (tid == 0) {
+            y[row] = sum;
+        }
+    ```
+
+- if you look at this code, it looks exactly the same as the gemv version we saw before, but now we call a different method... `block_reduce_sum`.
+
+- since now we're using more than 32 threads, we can't simply call `warp_reduce_sum`... instead, we need to use a new function: `block_reduce_sum`.
+
+- now... let's try to understand `block_reduce_sum`. i didn't use the function from the book, because i think my version is more beginner friendly:
+
+    ```c
+    __device__ __forceinline__ float block_reduce_sum(float val) {
+        __shared__ float warp_sums[32];
+        const int lane      = threadIdx.x % warpSize;
+        const int warp_id   = threadIdx.x / warpSize;
+        const int num_warps = blockDim.x / warpSize;
+
+        val = warp_reduce_sum(val);
+        if (lane == 0) {
+            warp_sums[warp_id] = val;
+        }
+        __syncthreads();
+
+        if (warp_id == 0) {
+            val = (lane < num_warps) ? warp_sums[lane] : 0.0f;
+            val = warp_reduce_sum(val);
+        }
+        return val;
+    }
+    ```
+
+- `__shared__ float warp_sums[32];` the first line allocates shared memory for the partial sums of each warp.
+
+- you might be wondering why we're so confident that we only need 32 slots?
+
+- well, a block can have a maximum of 1024 threads, so `1024 / 32 = 32`. this means that unless nvidia increases the block size, we're good with this size.
+
+- the next three lines define some convenient variables we need: `lane`, `warp_id`, and `num_warps`. here's the thinking behind each one, just to build some intuition:
+
+- for `lane`, we use modulo, because each lane is a number between 0 and 31, but thread ids in the block can go up to 1023. so if we take `tid % warpSize` we get the lane.
+
+- `warp_id` is easy. if you do integer division by `warpSize`, you end up with the warp identifier.
+
+- for example, `tid = 60`, so `60 / 32 = 1`, which means we're in warp 1, the second warp (remember, it's 0-based).
+
+- for `num_warps`, we take the total number of threads in the block (blockDim.x) and divide it by the number of threads per warp. that gives us how many warps are in the block.
+
+- now we do the same as before. we reduce at the warp level with `val = warp_reduce_sum(val);`. remember, now we have more than one warp, so we get multiple partial sums.
+
+- as before, each warp's answer lives in lane 0, the first lane, which is why we only take that value and store it in `warp_sums[warp_id] = val;`
+
+- `__syncthreads();` this part is really important.
+
+- all the warps need to stop here and wait until every other warp has finished its sum and stored it in shared memory, otherwise we could end up with a race condition...
+
+- now that we have a partial sum for each warp, it's time to get our final answer for the row. remember, all we're doing is splitting the work for one row across multiple threads.
+
+- and since we have more than 32 threads, we have to reduce across multiple warps too. so yeah, all this dance is just because of that...
+
+- `if (warp_id == 0)` means only the first warp does the final reduction.
+
+- with 128 threads, we have 4 warps, so lanes 0 to 3 each read one sum from `warp_sums` and the rest use `0.0f`.
+
+- `warp_reduce_sum` adds them up, and thread 0 writes the result to `y[row]`.
+
+    ![Block-level sum reduction](images/block-level-sum-reduction.png)
+
+- let's leave it here for today. tomorrow we'll look at a vectorized version of gemv. stay around!

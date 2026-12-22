@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and compare the naive and coalesced GEMV kernels with Nsight Compute."""
+"""Compile and compare the naive, warp and warp-block GEMV kernels with Nsight Compute."""
 
 import csv
 import os
@@ -72,5 +72,7 @@ if __name__ == "__main__":
         naive = summarize("Naive GEMV (uncoalesced)", profile("1_naive"))
         print()
         summarize("Coalesced Warp GEMV", profile("2_coalesced_warp"), naive)
+        print()
+        summarize("Coalesced Warp-Block GEMV", profile("3_coalesced_warpblock"), naive)
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout or str(error)) from None
