@@ -3268,7 +3268,7 @@
 
 - today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
 
-- vectorization is a topic we've seen a lot in my 100 days cuda series. the idea is pretty simple: instead of loading from memory one value at a time, you load more at once, in this case 4 values at a time.
+- vectorization is a topic we've seen a lot in my 100 days cuda series. the idea is pretty simple... instead of loading from memory one value at a time, you load more at once, in this case 4 values at a time.
 
 - so what do we gain here? well, loading 4 floats one at a time takes 4 load instructions. with `float4`, we can load all 4 in one go. that's 3 fewer instructions...
 
@@ -3308,17 +3308,17 @@
 
 - same idea with `A4`... here each row has `N` floats, so `A + row * N` points to the start of the row we want. `A4[0]` gives us the first 4 floats in that row.
 
-- one small detail... this implementation assumes `N` is a multiple of 4. otherwise we'd miss the leftover values and some rows could end up misaligned. also for `float4` to work we need to have 16-byte alignment... this means our pointers start in the right place :)
+- one small detail... this implementation assumes `N` is a multiple of 4. otherwise we'd miss the leftover values and some rows could end up misaligned.
 
-- then `float4 a = A4[col];` we can read each value individually as `a.x`, `a.y`, `a.z` and `a.w`.
+- once we load our 4 floats `float4 a = A4[col];` we can read each value individually like this: `a.x`, `a.y`, `a.z` and `a.w`.
 
-- it's important to notice that we're still doing 4 individual multiplications... we're vectorizing the loads here, not the math.
+- note that we're still doing 4 individual multiplications... we're vectorizing the loads only, not the math.
 
     ![GEMV: vectorization with float4](images/gemv-vectorization-float4.png)
 
-- finally, cuda comes with built-in vector types like `float2` and `float4`. each comes with a handy `make_<type>` function.
+- finally, cuda comes with built-in vector types like `float2` and `float4`. each type has a nice `make_<type>` function.
 
 - so... if you already have 4 floats, you can pack them into a `float4` with `make_float4(a, b, c, d)`.
 
-- let's leave it here for today. tomorrow i'd like to profile all the gemv solutions so far and share some observations, stay around!
+- alright... let's leave it here for today. tomorrow i'd like to profile all the gemv solutions so far and share some observations, stay around!
 
