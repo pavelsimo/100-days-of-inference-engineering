@@ -61,6 +61,7 @@
 | [Day 53](#day-53) | coalesced cuda gemv, one warp per row, and sum reduction with warp shuffles |
 | [Day 54](#day-54) | profiling naive and coalesced gemv with nsight compute, l1/tex and dram throughput, and the impact of block size on performance |
 | [Day 55](#day-55) | cuda gemv with multiple warps per row, block-level sum reduction with shared memory, and thread synchronization |
+| [Day 56](#day-56) | vectorized cuda gemv, loading four floats at a time with float4, and 16-byte alignment |
 
 </details>
 <!-- day-index:end -->
@@ -2891,7 +2892,7 @@
 
 - today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
 
-- let's start with a naive implementation of gemv in cuda. one thread per row...
+- let's start with a [naive implementation of gemv](books/cuda_llms/6_optim/gemv/1_naive.cu) in cuda. one thread per row...
 
     ```c
     __global__ void gemv(float* A, float* x, float* y, int M, int N) {
@@ -2973,7 +2974,7 @@
 
 - yesterday we explained the issue with the naive gemv implementation. today we'll fix it with coalesced memory access.
 
-- here is the code for the coalesced version:
+- here is the code for the [coalesced version](books/cuda_llms/6_optim/gemv/2_coalesced_warp.cu):
 
     ```c
     __global__ void gemv(float* A, float* x, float* y, int M, int N) {
@@ -3176,7 +3177,7 @@
 
 - if we want to increase the number of threads per block (128, 256, etc.), we need to find a way to reduce values across multiple warps within the same block.
 
-- ok... so let's have a look at the code using more than one warp (32+ threads).
+- ok... so let's have a look at the [code using more than one warp](books/cuda_llms/6_optim/gemv/3_coalesced_warpblock.cu) (32+ threads).
 
     ```c
     __global__ void gemv(float* A, float* x, float* y, int M, int N) {
@@ -3262,3 +3263,62 @@
     ![Block-level sum reduction](images/block-level-sum-reduction.png)
 
 - let's leave it here for today. tomorrow we'll look at a vectorized version of gemv. stay around!
+
+### Day 56
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- vectorization is a topic we've seen a lot in my 100 days cuda series. the idea is pretty simple: instead of loading from memory one value at a time, you load more at once, in this case 4 values at a time.
+
+- so what do we gain here? well, loading 4 floats one at a time takes 4 load instructions. with `float4`, we can load all 4 in one go. that's 3 fewer instructions...
+
+- ok... so let's have a look at the [gemv implementation](books/cuda_llms/6_optim/gemv/4_vectorized.cu) this time with vectorization:
+
+    ```c
+    __global__ void gemv(float* A, float* x, float* y, int M, int N) {
+        int row = blockIdx.x;
+        if (row >= M) {
+            return;
+        }
+        
+        int tid = threadIdx.x;
+        const int n4 = N / 4;
+        float4* A4 = reinterpret_cast<float4*>(A + row * N);
+        float4* x4 = reinterpret_cast<float4*>(x);
+
+        float partial_sum = 0.0f;
+        for (int col = tid; col < n4; col += blockDim.x) {
+            float4 a = A4[col];
+            float4 b = x4[col];
+            partial_sum += a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+        }
+
+        float sum = block_reduce_sum(partial_sum);
+        if (tid == 0) {
+            y[row] = sum;
+        }
+    }
+    ```
+
+- so what's going on here with `reinterpret_cast<float4*>(...)`?
+
+- let's take `x` and `x4` as an example. you can think of `x4` as a different view of x, but one that loads groups of 4 floats at a time.
+
+- it's important to note that x4 points to the same memory as x, so there are no copy operations here... it's just a "reinterpretation" of the data as something different!
+
+- same idea with `A4`... here each row has `N` floats, so `A + row * N` points to the start of the row we want. `A4[0]` gives us the first 4 floats in that row.
+
+- one small detail... this implementation assumes `N` is a multiple of 4. otherwise we'd miss the leftover values and some rows could end up misaligned. also for `float4` to work we need to have 16-byte alignment... this means our pointers start in the right place :)
+
+- then `float4 a = A4[col];` we can read each value individually as `a.x`, `a.y`, `a.z` and `a.w`.
+
+- it's important to notice that we're still doing 4 individual multiplications... we're vectorizing the loads here, not the math.
+
+    ![GEMV: vectorization with float4](images/gemv-vectorization-float4.png)
+
+- finally, cuda comes with built-in vector types like `float2` and `float4`. each comes with a handy `make_<type>` function.
+
+- so... if you already have 4 floats, you can pack them into a `float4` with `make_float4(a, b, c, d)`.
+
+- let's leave it here for today. tomorrow i'd like to profile all the gemv solutions so far and share some observations, stay around!
+
