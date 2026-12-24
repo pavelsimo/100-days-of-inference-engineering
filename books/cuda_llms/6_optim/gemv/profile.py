@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and compare the naive, warp, warp-block and vectorized GEMV kernels with Nsight Compute."""
+"""Compile and compare the cuBLAS, naive, warp, warp-block and vectorized GEMV kernels with Nsight Compute."""
 
 import csv
 import os
@@ -16,11 +16,11 @@ PERCENTAGES = (
 )
 
 
-def profile(version):
+def profile(version, kernel="gemv", libs=()):
     binary = PROFILES / version
     report = binary.with_suffix(".ncu-rep")
     subprocess.run(
-        ["nvcc", "-O3", "-lineinfo", "-arch=native", ROOT / f"{version}.cu", "-o", binary],
+        ["nvcc", "-O3", "-lineinfo", "-arch=native", ROOT / f"{version}.cu", *libs, "-o", binary],
         check=True,
     )
 
@@ -31,7 +31,7 @@ def profile(version):
             "--section", "SpeedOfLight_HierarchicalDoubleRooflineChart",
             "--section", "MemoryWorkloadAnalysis",
             "--section", "Occupancy",
-            "--kernel-name", "gemv",
+            "--kernel-name", kernel,
             *summary, "--export", report, "--force-overwrite", binary,
         ],
         stdout=subprocess.PIPE, text=True, check=True,
@@ -76,5 +76,8 @@ if __name__ == "__main__":
         summarize("Coalesced Warp-Block GEMV", profile("3_coalesced_warpblock"), naive)
         print()
         summarize("Vectorized GEMV", profile("4_vectorized"), naive)
+        print()
+        # cuBLAS names its internal gemv kernel "kernel".
+        summarize("cuBLAS GEMV", profile("0_cublas", kernel="kernel", libs=["-lcublas"]), naive)
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout or str(error)) from None

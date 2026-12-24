@@ -3322,3 +3322,53 @@
 
 - alright... let's leave it here for today. tomorrow i'd like to profile all the gemv solutions so far and share some observations, stay around!
 
+### Day 57
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- remember on day 51, we went through the arithmetic intensity math and we showed that gemv is memory bound.
+
+- so... if we know our kernel is memory bound, one important metric is dram throughput.
+
+- dram throughput measures how fast data moves between vram and the gpu chip. this includes both directions: how fast we read from vram to the chip, and also how fast we write from the chip to vram. our gemv example is dominated mostly by reads.
+
+- note that we say "vram" to gpu chip. we didn't say cpu to gpu. the transfer from cpu to gpu memory, which normally goes through pcie, is omitted in this measurement, so those cudaMemcpy calls are not included...
+
+    ![CUDA Memory Bandwidth](images/cuda-memory-bandwidth.png)
+
+- oh in case you're wondering, the "d" in dram stands for "dynamic". it gets this name because each bit is stored as a charge in a tiny capacitor, which leaks... so the memory has to be constantly refreshed ("dynamic") to keep its data.
+
+- ok... so we did four solutions for gemv in this series so far. today i included cublas as well, so we have a baseline of what sort of time we should expect for a highly optimized kernel of this sort...
+
+- here are the times for dram throughput:
+
+    ![GEMV comparison](images/gemv-kernel-comparison.png)
+
+
+    ```text
+    kernel     : dram throughput → duration
+
+    naive      : 58.2% → 0.534 ms
+    warp       : 64.9% → 0.476 ms
+    warp-block : 81.0% → 0.381 ms
+    vectorized : 89.2% → 0.344 ms
+    cublas     : 89.5% → 0.340 ms
+    ```
+
+- so let's do some math to set the stage, and understand this bandwidth thing :)
+
+- the matrix dim. we chose for testing was 16384 x 8192, and since each float takes 4 bytes, we have ~537 mb of matrix data to transfer.
+
+- for the cublas solution it took 0.340 ms to transfer 537 mb of matrix data, so this is 537 mb / 0.340 ms ~ 1.55 TB/s of memory bandwidth, which is around 1.579 / 1.792 ~ 89% of peak bandwidth for my rtx 5090.
+
+- in other words, after all this cuda we did, we are stuck at 90% of our gpu's peak memory bandwidth. not just us... but the cublas guys as well :)
+
+- note our fastest solution, the vectorized one, was not too far behind the cublas one, with only around 4 ms of difference. not a significant difference.
+
+- after seeing these numbers we can reflect on what memory bound really means... 
+
+- when your program is memory bound, the limit is how fast the data arrives... not how fast the gpu can do math... print that and read it everyday. this means making our math faster here won't help much!
+
+- all these kernels read the same matrix, the faster one is the one keeping that dram throughput the busiest.
+
+- what would it take to go faster from here? well... what if we read fewer bytes? for example, storing the matrix in fp16 instead of fp32 would cut its size in half. if we can keep the same bandwidth, we could get close to half the execution time... now you can see why lower precision and quantization help so much in inference :)
