@@ -3358,7 +3358,7 @@
 
 - so let's do some math to set the stage, and understand this bandwidth thing :)
 
-- the matrix dim. we chose for testing was 16384 x 8192, and since each float takes 4 bytes, we have ~537 mb of matrix data to transfer.
+- the matrix dim. we chose for testing was 16384 x 8192, and since each float takes 4 bytes, we have 16384 x 8192 x 4 ~ 537 mb of matrix data to transfer.
 
 - for the [cublas solution](books/cuda_llms/6_optim/gemv/0_cublas.cu) it took 0.340 ms to transfer 537 mb of matrix data, so this is 537 mb / 0.340 ms ~ 1.58 TB/s of memory bandwidth, which is around 1.58 / 1.792 ~ 88% of peak bandwidth for my rtx 5090.
 
