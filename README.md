@@ -62,6 +62,7 @@
 | [Day 54](#day-54) | profiling naive and coalesced gemv with nsight compute, l1/tex and dram throughput, and the impact of block size on performance |
 | [Day 55](#day-55) | cuda gemv with multiple warps per row, block-level sum reduction with shared memory, and thread synchronization |
 | [Day 56](#day-56) | vectorized cuda gemv, loading four floats at a time with float4, and 16-byte alignment |
+| [Day 57](#day-57) | benchmarking cuda gemv kernels against cublas, dram throughput, and memory bandwidth limits |
 
 </details>
 <!-- day-index:end -->
@@ -3359,11 +3360,11 @@
 
 - the matrix dim. we chose for testing was 16384 x 8192, and since each float takes 4 bytes, we have ~537 mb of matrix data to transfer.
 
-- for the cublas solution it took 0.340 ms to transfer 537 mb of matrix data, so this is 537 mb / 0.340 ms ~ 1.55 TB/s of memory bandwidth, which is around 1.579 / 1.792 ~ 89% of peak bandwidth for my rtx 5090.
+- for the [cublas solution](books/cuda_llms/6_optim/gemv/0_cublas.cu) it took 0.340 ms to transfer 537 mb of matrix data, so this is 537 mb / 0.340 ms ~ 1.58 TB/s of memory bandwidth, which is around 1.58 / 1.792 ~ 88% of peak bandwidth for my rtx 5090.
 
 - in other words, after all this cuda we did, we are stuck at 90% of our gpu's peak memory bandwidth. not just us... but the cublas guys as well :)
 
-- note our fastest solution, the vectorized one, was not too far behind the cublas one, with only around 4 ms of difference. not a significant difference.
+- note our fastest solution, the vectorized one, was not too far behind the cublas one, with only around 0.004 ms (4 µs) of difference. not a significant difference...
 
 - after seeing these numbers we can reflect on what memory bound really means... 
 
@@ -3372,3 +3373,5 @@
 - all these kernels read the same matrix, the faster one is the one keeping that dram throughput the busiest.
 
 - what would it take to go faster from here? well... what if we read fewer bytes? for example, storing the matrix in fp16 instead of fp32 would cut its size in half. if we can keep the same bandwidth, we could get close to half the execution time... now you can see why lower precision and quantization help so much in inference :)
+
+- alright... let's leave it here for today. tomorrow we'll continue with softmax. stay around!
