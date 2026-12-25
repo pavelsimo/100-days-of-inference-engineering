@@ -63,6 +63,7 @@
 | [Day 55](#day-55) | cuda gemv with multiple warps per row, block-level sum reduction with shared memory, and thread synchronization |
 | [Day 56](#day-56) | vectorized cuda gemv, loading four floats at a time with float4, and 16-byte alignment |
 | [Day 57](#day-57) | benchmarking cuda gemv kernels against cublas, dram throughput, and memory bandwidth limits |
+| [Day 58](#day-58) | naive and online softmax in cuda, numerical stability, and rescaling the running sum when the maximum changes |
 
 </details>
 <!-- day-index:end -->
@@ -3375,3 +3376,115 @@
 - what would it take to go faster from here? well... what if we read fewer bytes? for example, storing the matrix in fp16 instead of fp32 would cut its size in half. if we can keep the same bandwidth, we could get close to half the execution time... now you can see why lower precision and quantization help so much in inference :)
 
 - alright... let's leave it here for today. tomorrow we'll continue with softmax. stay around!
+
+### Day 58
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- we're done with gemv... let's now shift to another fundamental operation, [softmax](books/cuda_llms/6_optim/softmax/).
+
+- this is not the first time i've written about softmax. in my cuda series on day 86 i implemented 5 different variants of softmax. i am leaving the link here for your reference: https://github.com/pavelsimo/100-days-of-cuda#day-86
+
+- so why revisit this topic again? at the time i just gave a short overview of what i did. this time i would like to take the time to explain a bit more...
+
+- as usual we start with the [naive softmax implementation](books/cuda_llms/6_optim/softmax/1_naive.cu):
+
+    ```c
+    __global__ void softmax(float* logits, float* probs, int M, int N) {
+        int row = blockIdx.x * blockDim.x + threadIdx.x;
+
+        if (row < M) {
+
+            float max_val = -INFINITY;
+            for (int col = 0; col < N; ++col) {
+                max_val = max(max_val, logits[row * N + col]);
+            }
+
+            float sum = 0.0f;
+            for (int col = 0; col < N; ++col) {
+                sum += expf(logits[row * N + col] - max_val);
+            }
+
+            for (int col = 0; col < N; ++col) {
+                probs[row * N + col] = expf(logits[row * N + col] - max_val) / sum;
+            }
+        }
+    }
+    ```
+
+- if you look at the softmax formula, this implementation is pretty much the same but with one adjusment the numerical stability part.
+
+- we covered this on [day 31](#day-31), but here's a quick reminder... if `x > ~88` and `x` is an fp32 value, the result of `expf(x)` will overflow. that's why we subtract the row max from each logit. if it helps you remember this threshold, 88 is a lucky number in chinese culture :)
+
+- as the book correctly pointed out, this implementation is extremely inefficient. we're reading each logit three times: `logits[row * N + col]`... so can we do better?
+
+- there is this clever mathematical trick we can use to eliminate one of the loops, so we can compute both the max of the logits and the denominator sum in a single loop. 
+
+- this algorithm is called [online softmax](books/cuda_llms/6_optim/softmax/2_online.cu), here is the code:
+
+    ```c
+    __global__ void softmax(float* logits, float* probs, int M, int N) {
+        int row = blockIdx.x * blockDim.x + threadIdx.x;
+
+        if (row < M) {
+            float max_val = -INFINITY;
+            float sum = 0.0f;
+            for (int col = 0; col < N; ++col) {
+                int i = row * N + col;
+                float val = logits[i];
+                if (val > max_val) {
+                    sum = sum * expf(max_val - val);
+                    max_val = val;
+                }
+                sum += expf(val - max_val);
+            }
+
+            for (int col = 0; col < N; ++col) {
+                int i = row * N + col;
+                probs[i] = expf(logits[i] - max_val) / sum;
+            }
+        }
+    }
+    ```
+
+- this takes advantage of a property of exponentials: 
+
+    ```text
+    e^a x e^b = e^(a + b)
+    ```
+
+- every time we get a new `max` value we multiply our running sum by a correction factor of `e^(old_max - new_max)`.
+
+- in that code, the most confusing part is clearly the scale factor, so let's develop some intuition... 
+
+- hmmm but why can we correct the entire sum with a single multiplication? magic? well... every time our max increases, all the previous exponents decrease by exactly the same amount. and thanks to the property above, we can factor out that difference as `e^(old_max - new_max)`.
+
+- sounds good, right? let me show you the math to clear things up...
+
+- ok, let's first start with the base case, where the `max` value does not change, in that case we have:
+
+    ```text
+        e^(old_max - new_max)
+        e^(max - max)
+        e^(0)
+        = 1
+    ```
+
+- the `1` means there is no correction to the sum so far... note that in the code we simply skip the `if` block in this case... no point multiplying by 1, right?
+
+- ok, now let's say we find a new `max` while iterating over our logits. we know that `old_max - new_max` must be less than 0, for example:
+
+    ```text
+        old_max = 2
+        new_max = 3
+
+        e^(2 - 3)
+        e^(-1)
+        ~ 0.37
+    ```
+
+- note that since we're getting negative numbers in the exponent, our correction factor is smaller than 1, so we shrink our previous sum to account for the bigger max value that just appeared, exactly what we wanted...
+
+- let's leave it here for today. tomorrow we'll continue with more softmax optimizations. stay around!
+
+    ![Online Softmax](images/online-softmax.png)
