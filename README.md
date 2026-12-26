@@ -3562,6 +3562,8 @@
 - now the second code block:
 
     ```c
+        // ...
+        
         for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
             if (tid < stride) {
                 smem[tid] = fmaxf(smem[tid], smem[tid + stride]);
