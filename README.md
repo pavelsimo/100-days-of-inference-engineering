@@ -3548,12 +3548,12 @@
 
 - see what happens on each pass? consecutive threads are reading consecutive elements... 
 
-```text
-    (t0,  t1,  t2)
-    (0,   1,   2)
-    (256, 257, 258)
-    (512, 513, 514)
-```
+    ```text
+        (t0,  t1,  t2)
+        (0,   1,   2)
+        (256, 257, 258)
+        (512, 513, 514)
+    ```
 
 - which is why the reads stay coalesced within each warp... cool, right?
 
