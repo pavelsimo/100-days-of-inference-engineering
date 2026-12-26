@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and compare the naive and online softmax kernels with Nsight Compute."""
+"""Compile and compare the naive, online, and coalesced softmax kernels with Nsight Compute."""
 
 import csv
 import os
@@ -72,5 +72,7 @@ if __name__ == "__main__":
         naive = summarize("Naive Softmax (three passes)", profile("1_naive"))
         print()
         summarize("Online Softmax (two passes)", profile("2_online"), naive)
+        print()
+        summarize("Coalesced Softmax (one block per row)", profile("3_coalesced"), naive)
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout or str(error)) from None

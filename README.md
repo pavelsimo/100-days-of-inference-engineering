@@ -64,6 +64,7 @@
 | [Day 56](#day-56) | vectorized cuda gemv, loading four floats at a time with float4, and 16-byte alignment |
 | [Day 57](#day-57) | benchmarking cuda gemv kernels against cublas, dram throughput, and memory bandwidth limits |
 | [Day 58](#day-58) | naive and online softmax in cuda, numerical stability, and rescaling the running sum when the maximum changes |
+| [Day 59](#day-59) | online softmax in cuda with one block per row, coalesced reads, and max and sum reductions in shared memory |
 
 </details>
 <!-- day-index:end -->
@@ -3488,3 +3489,121 @@
 - let's leave it here for today. tomorrow we'll continue with more softmax optimizations. stay around!
 
     ![Online Softmax](images/online-softmax.png)
+
+### Day 59
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- yesterday we saw online softmax. as you might recall the solution was super naive...
+
+- one single thread was pretty much in charge of a whole row... so tons of room for improvement.
+
+- now let's make it better... we will use a technique we learned with gemv to split the row work across multiple threads.
+
+- since the code is a bit long this time, i will split it into a few blocks so it is easier to understand.
+
+- first code block:
+
+    ```c
+    __global__ void softmax(float* logits, float* probs, int M, int N) {
+        __shared__ float smem[1024];
+        int row = blockIdx.x;
+        int tid = threadIdx.x;
+        if (row >= M) {
+            return;
+        }
+
+        float *logits_row = logits + row * N;
+        float *probs_row = probs + row * N;
+        float thread_max = -INFINITY;
+        float thread_sum = 0.0f;
+        for (int i = tid; i < N; i += blockDim.x) {
+            float val = logits_row[i];
+            if (val > thread_max) {
+                thread_sum = thread_sum * expf(thread_max - val);
+                thread_max = val;
+            }
+            thread_sum += expf(val - thread_max);
+        }
+
+        smem[tid] = thread_max;
+        __syncthreads();
+        
+        // ...
+    ```
+
+- `__shared__ float smem[1024];` here we declare the shared memory we're going to use to save the intermediate states needed to calculate [softmax](books/cuda_llms/6_optim/softmax/) for each of our threads.
+
+- the first thing to note is that our matrix rows are now given by blocks, not by threads: `int row = blockIdx.x;`. this is preparation for splitting the work of a row across the threads.
+
+- `float *logits_row = logits + row * N;` then we do some pointer arithmetic to make sure our input and data are easily accessible... this is a common trick, that makes the code afterwards much easier to write and read.
+
+- remember this loop? `for (int i = tid; i < N; i += blockDim.x) ...` each thread starts at `tid` and jumps as rabbit by `blockDim.x` elements on each loop pass, for example, let's say we have 256 threads per block:
+
+    ```text
+    thread 0 reads elements 0, 256, 512...
+    thread 1 reads elements 1, 257, 513...
+    thread 2 reads elements 2, 258, 514...
+    ```
+
+- see what happens on each pass? consecutive threads are reading consecutive elements... 
+
+```text
+    (t0,  t1,  t2)
+    (0,   1,   2)
+    (256, 257, 258)
+    (512, 513, 514)
+```
+
+- which is why the reads stay coalesced within each warp... cool, right?
+
+- so why `__syncthreads();`? we can't find the max for the whole row until every thread has written their own `thread_max` to shared memory.
+
+- now the second code block:
+
+    ```c
+        for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
+            if (tid < stride) {
+                smem[tid] = fmaxf(smem[tid], smem[tid + stride]);
+            }
+            __syncthreads();
+        }
+
+        float row_max = smem[0];
+        __syncthreads();
+
+        smem[tid] = thread_sum * expf(thread_max - row_max);
+        __syncthreads();
+
+        for (int stride = blockDim.x / 2; stride > 0; stride /= 2) {
+            if (tid < stride) {
+                smem[tid] += smem[tid + stride];
+            }
+            __syncthreads();
+        }
+
+        float row_sum = smem[0];
+        __syncthreads();
+        for (int i = tid; i < N; i += blockDim.x) {
+            probs_row[i] = expf(logits_row[i] - row_max) / row_sum;
+        }
+    }
+    ```
+
+- there is a lot here, but actually only one part deserves explanation, which part?
+
+- yep, you guessed it... the stride loop! this is performing a "reduction". 
+
+- in parallel programming that means you have a bunch of values and you want to put them together as a single value, using "some" operation. so from many to one...
+
+- by "some" operation we mean is usually problem specific, typically max, min, addition...
+
+- so what this thing: `for (int stride = blockDim.x / 2; stride > 0; stride /= 2) { ... }`? that my friend is doing is a hierarchical reduction, fancy... right?
+
+- i could explain it with words, but it is easier if you have a look at the two images below. whoever says an image is worth a thousand words is a wise man...
+
+    ![Reduction: part 1](images/reduction-max-part-1.png)
+
+    ![Reduction: part 2](images/reduction-max-part-2.png)
+
+- alright... let's leave it here for today. tomorrow we'll pick up where we left off with softmax. stay around!
