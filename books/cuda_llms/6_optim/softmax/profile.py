@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and compare the naive, online, and coalesced softmax kernels with Nsight Compute."""
+"""Compile and compare the cuDNN, naive, online, coalesced, shuffle, and vectorized softmax kernels with Nsight Compute."""
 
 import csv
 import os
@@ -16,11 +16,20 @@ PERCENTAGES = (
 )
 
 
-def profile(version):
+def cudnn_flags():
+    """Use the cuDNN wheel from the repo's .venv if present, otherwise a system-wide install."""
+    flags = ["-l:libcudnn.so.9"]  # the wheel has no unversioned libcudnn.so for -lcudnn
+    for cudnn in ROOT.parents[3].glob(".venv/lib/python*/site-packages/nvidia/cudnn"):
+        lib = cudnn / "lib"
+        return [f"-I{cudnn / 'include'}", f"-L{lib}", "-Xlinker", "-rpath", "-Xlinker", lib, *flags]
+    return flags
+
+
+def profile(version, kernel="softmax", libs=()):
     binary = PROFILES / version
     report = binary.with_suffix(".ncu-rep")
     subprocess.run(
-        ["nvcc", "-O3", "-lineinfo", "-arch=native", ROOT / f"{version}.cu", "-o", binary],
+        ["nvcc", "-O3", "-lineinfo", "-arch=native", ROOT / f"{version}.cu", *libs, "-o", binary],
         check=True,
     )
 
@@ -31,7 +40,7 @@ def profile(version):
             "--section", "SpeedOfLight_HierarchicalDoubleRooflineChart",
             "--section", "MemoryWorkloadAnalysis",
             "--section", "Occupancy",
-            "--kernel-name", "softmax",
+            "--kernel-name", kernel,
             *summary, "--export", report, "--force-overwrite", binary,
         ],
         stdout=subprocess.PIPE, text=True, check=True,
@@ -74,5 +83,13 @@ if __name__ == "__main__":
         summarize("Online Softmax (two passes)", profile("2_online"), naive)
         print()
         summarize("Coalesced Softmax (one block per row)", profile("3_coalesced"), naive)
+        print()
+        summarize("Shuffle Softmax (warp-level reductions)", profile("4_shfl"), naive)
+        print()
+        summarize("Vectorized Softmax (float4 loads and stores)", profile("5_vectorized"), naive)
+        print()
+        # cuDNN names its internal softmax kernel "softmax_fw_kernel_resident".
+        cudnn = profile("0_cudnn", kernel="softmax_fw_kernel_resident", libs=cudnn_flags())
+        summarize("cuDNN Softmax", cudnn, naive)
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout or str(error)) from None

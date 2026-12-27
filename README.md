@@ -65,6 +65,7 @@
 | [Day 57](#day-57) | benchmarking cuda gemv kernels against cublas, dram throughput, and memory bandwidth limits |
 | [Day 58](#day-58) | naive and online softmax in cuda, numerical stability, and rescaling the running sum when the maximum changes |
 | [Day 59](#day-59) | online softmax in cuda with one block per row, coalesced reads, and max and sum reductions in shared memory |
+| [Day 60](#day-60) | cuda softmax with warp shuffles and float4 loads and stores, benchmarking against cudnn, and memory bandwidth limits |
 
 </details>
 <!-- day-index:end -->
@@ -3609,3 +3610,116 @@
     ![Reduction: part 2](images/reduction-max-part-2.png)
 
 - alright... let's leave it here for today. tomorrow we'll pick up where we left off with softmax. stay around!
+
+### Day 60
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- if you remember the code from yesterday, we used shared memory and `__syncthreads()` to calculate intermediate values for each thread. 
+
+- for the most part this is ok... during our gemv adventures we learned that we can use warp shuffles to reduce calls to `__syncthreads()` and improve performance.
+
+- the next solution does that:
+
+    ```c
+    __global__ void softmax(float* logits, float* probs, int M, int N) {
+        int row = blockIdx.x;
+        int tid = threadIdx.x;
+        if (row >= M) {
+            return;
+        }
+
+        float *logits_row = logits + row * N;
+        float *probs_row = probs + row * N;
+        float thread_max = -INFINITY;
+        float thread_sum = 0.0f;
+        for (int i = tid; i < N; i += blockDim.x) {
+            float val = logits_row[i];
+            if (val > thread_max) {
+                thread_sum = thread_sum * expf(thread_max - val);
+                thread_max = val;
+            }
+            thread_sum += expf(val - thread_max);
+        }
+
+        float row_max = block_reduce_max(thread_max);
+        float row_sum = block_reduce_sum(thread_sum * expf(thread_max - row_max));
+        for (int i = tid; i < N; i += blockDim.x) {
+            probs_row[i] = expf(logits_row[i] - row_max) / row_sum;
+        }
+    }
+    ```
+
+- here we use `block_reduce_max` to find `row_max` and `block_reduce_sum` to find `row_sum` (or the normalization factor).
+
+- we implemented `block_reduce_sum` on day 55, and `block_reduce_max` is pretty similar. if you're up for a challenge, try implementing it before checking the code in the repo below.
+
+- we can improve the previous solution by vectorizing the loads, just like we did for gemv on day 56:
+
+    ```c
+    __global__ void softmax(float* logits, float* probs, int M, int N) {
+        int row = blockIdx.x;
+        int tid = threadIdx.x;
+        if (row >= M) {
+            return;
+        }
+
+        const int N4 = N / 4;
+        float thread_max = -INFINITY;
+        float thread_sum = 0.0f;
+        float4 *logits_vec = reinterpret_cast<float4*>(logits + row * N);
+        float4 *probs_vec = reinterpret_cast<float4*>(probs + row * N);
+        for (int i = tid; i < N4; i += blockDim.x) {
+            float4 val = logits_vec[i];
+            float vec_max = fmaxf(fmaxf(val.x, val.y), fmaxf(val.z, val.w));
+            if (vec_max > thread_max) {
+                thread_sum *= expf(thread_max - vec_max);
+                thread_max = vec_max;
+            }
+            thread_sum += expf(val.x - thread_max);
+            thread_sum += expf(val.y - thread_max);
+            thread_sum += expf(val.z - thread_max);
+            thread_sum += expf(val.w - thread_max);
+        }
+
+        float row_max = block_reduce_max(thread_max);
+        float row_sum = block_reduce_sum(thread_sum * expf(thread_max - row_max));
+        for (int i = tid; i < N4; i += blockDim.x) {
+            float4 val = logits_vec[i];
+            float4 res;
+            res.x = expf(val.x - row_max) / row_sum;
+            res.y = expf(val.y - row_max) / row_sum;
+            res.z = expf(val.z - row_max) / row_sum;
+            res.w = expf(val.w - row_max) / row_sum;
+            probs_vec[i] = res;
+        }
+    }
+    ```
+
+- finally, let's take a look at the ncu results for the softmax kernels on my rtx 5090, M = 16384, N = 8192:
+
+    ![Softmax kernel comparison](images/softmax-kernel-comparison.png)
+
+- note that going from naive softmax (3 passes) to online softmax (2 passes) only cuts runtime by about 10%, not much...
+
+- the biggest gain comes from splitting the work for each row across 1024 threads... runtime drops from 3.270 ms to 0.867 ms.
+
+- with warp shuffles we reduce the number of `__syncthreads()` calls, and our runtime drops to 0.747 ms.
+
+- vectorizing the loads and stores using `float4` brings down the time to 0.671 ms.
+
+- as you can see, we're pretty close to cudnn, only 2 µs apart... but cudnn achieved it with half of the occupancy...
+
+- one thing worth mentioning is that softmax is memory bound. we do really little computation compared to the amount of memory that needs to be moved around...
+
+- cudnn and our best solution both reach 86% dram throughput. cool... but what does that mean tho? how close are we to peak bandwidth?
+
+- so our matrix takes 16384 x 8192 x 4 ~ 537 mb..
+
+- since for softmax we need to read and write a matrix of exactly the same size, we have twice that... for a minimum of ~ 1074 mb.
+
+- our fastest solution, the vectorized one, took 0.671 ms, so we get 1074 mb / 0.671 ms ~ 1.60 tb/s, which is around 1.60 / 1.792 ~ 89% of peak memory bandwidth.
+
+- not bad at all... we're at ~86% dram throughput, which is not too far from the theoretical peak memory bandwidth.
+
+- ok... let's leave it here for today. tomorrow we will keep optimizing kernels. stay around!
