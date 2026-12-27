@@ -3706,7 +3706,7 @@
 
 - with warp shuffles we reduce the number of `__syncthreads()` calls, and our runtime drops to 0.747 ms.
 
-- vectorizing the loads and stores using `float4` brings down the time to 0.671 ms.
+- then vectorizing the loads and stores using `float4` brings down the time to 0.671 ms.
 
 - as you can see, we're pretty close to cudnn, only 2 µs apart... but cudnn achieved it with half of the occupancy...
 
@@ -3714,7 +3714,7 @@
 
 - cudnn and our best solution both reach 86% dram throughput. cool... but what does that mean tho? how close are we to peak bandwidth?
 
-- so our matrix takes 16384 x 8192 x 4 ~ 537 mb..
+- so our matrix takes 16384 x 8192 x 4 ~ 537 mb...
 
 - since for softmax we need to read and write a matrix of exactly the same size, we have twice that... for a minimum of ~ 1074 mb.
 
