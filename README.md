@@ -66,6 +66,7 @@
 | [Day 58](#day-58) | naive and online softmax in cuda, numerical stability, and rescaling the running sum when the maximum changes |
 | [Day 59](#day-59) | online softmax in cuda with one block per row, coalesced reads, and max and sum reductions in shared memory |
 | [Day 60](#day-60) | cuda softmax with warp shuffles and float4 loads and stores, benchmarking against cudnn, and memory bandwidth limits |
+| [Day 61](#day-61) | layernorm vs batchnorm, naive cuda layernorm with one thread per row, and uncoalesced memory access |
 
 </details>
 <!-- day-index:end -->
@@ -3723,3 +3724,86 @@
 - not bad at all... we're at ~86% dram throughput, which is not too far from the theoretical peak memory bandwidth.
 
 - ok... let's leave it here for today. tomorrow we will keep optimizing kernels. stay around!
+
+### Day 61
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- yesterday we finished up with softmax optimizations, so today let's shift our focus to another fundamental operation: layer normalization.
+
+- so why bother normalizing? normalization keeps our network activations on a similar scale... which helps to "stabilize" training.
+
+- by "stabilize" here i mean keeping the values from becoming too large or too small, so the model stays "happy" learning...
+
+- you know what they say, happy model, happy life :)
+
+- as you might expect normalization comes in many flavors... layernorm and batchnorm are pretty common.
+
+- layernorm normalizes across features for each token.
+
+- batchnorm does it the other way around... one feature across the batch.
+
+- important to mention that layernorm is pretty nice for transformers and sequence data... 
+
+- why? because unlike batchnorm, it doesn't care about the batch dimension... we calculate it independently for each sample. the image below should make this clear...
+
+    ![LayerNorm vs BatchNorm](images/layernorm-vs-batchnorm.png)
+
+- btw, i covered layer normalization earlier in my cuda series, you can check it out here: https://github.com/pavelsimo/100-days-of-cuda#day-41
+
+- ok... as usual, let's start with the [naive version of layernorm](books/cuda_llms/6_optim/layernorm/1_naive.cu), and we'll improve it over the coming days...
+
+    ```c
+    __global__ void layernorm(
+        float* __restrict__ output,
+        float* __restrict__ output_mean,
+        float* __restrict__ output_rstd,
+        const float* __restrict__ input,
+        const float* __restrict__ weight,
+        const float* __restrict__ bias,
+        int N, int C
+    ) {
+        int row = blockIdx.x * blockDim.x + threadIdx.x;
+        float eps = 1e-5f;
+
+        if (row < N) {
+            const float* input_row = input + row * C;
+            float* output_row = output + row * C;
+
+            // mean calculation
+            float sum = 0.0f;
+            for (int col = 0; col < C; ++col) {
+                sum += input_row[col];
+            }
+            float mean = sum / C;
+            
+            // variance calculation
+            float sq_sum = 0.0f;
+            for (int col = 0; col < C; ++col) {
+                float diff = input_row[col] - mean;
+                sq_sum += diff * diff;
+            }
+            float var = sq_sum / C;
+            
+            // normalization
+            float rstd = 1.0f / sqrtf(var + eps);
+            for (int col = 0; col < C; ++col) {
+                float norm = (input_row[col] - mean) * rstd;
+                output_row[col] = norm * weight[col] + bias[col];
+            }
+
+            output_mean[row] = mean;
+            output_rstd[row] = rstd;
+        }
+    }
+    ```
+
+- so here each thread handles one row.
+
+- we calculate the mean and the variance for the row, then normalize the given input matrix using the calculated values.
+
+- note that we're reading `input_row[col]` three times... once for the mean, once for the variance and once for normalization, usually not a nice thing...
+
+- also we have a bunch of uncoalesced memory accesses... because threads in a warp are reading different rows.
+
+- alright... let's leave it here for today. tomorrow we'll start optimizing layernorm. stay around!
