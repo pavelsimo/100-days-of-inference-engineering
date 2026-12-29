@@ -3831,7 +3831,7 @@
 
 - those operations are done at the register level, which means they're super efficient... even more efficient than going through shared memory.
 
-- turns out that when we're dealing with small rows (~ 768 - 2048 elements), warp-per-row tends to outperform block-per-row, because it avoids the syncrhonization overhead.
+- turns out that when we're dealing with small rows (~ 768 - 2048 elements), warp-per-row tends to outperform block-per-row, because it avoids the synchronization overhead.
 
 - if we need more than 32 threads in a row we need to go for block-per-row. we can have up to 1024 threads per block, which is the cuda limit...
 
