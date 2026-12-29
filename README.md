@@ -67,6 +67,7 @@
 | [Day 59](#day-59) | online softmax in cuda with one block per row, coalesced reads, and max and sum reductions in shared memory |
 | [Day 60](#day-60) | cuda softmax with warp shuffles and float4 loads and stores, benchmarking against cudnn, and memory bandwidth limits |
 | [Day 61](#day-61) | layernorm vs batchnorm, naive cuda layernorm with one thread per row, and uncoalesced memory access |
+| [Day 62](#day-62) | block-per-row layernorm in cuda, warp shuffles, and shared memory reductions across warps |
 
 </details>
 <!-- day-index:end -->
@@ -3807,3 +3808,50 @@
 - also we have a bunch of uncoalesced memory accesses... because threads in a warp are reading different rows.
 
 - alright... let's leave it here for today. tomorrow we'll start optimizing layernorm. stay around!
+
+### Day 62
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- we are still missing two more layernorm optimizations, so let's go! 
+
+- by now it should be clear that when we're dealing with a row of numbers, it makes sense to split the work among threads... 
+
+- this helps not only with parallelization, but also with coalescing. usually this pattern looks like this:
+
+    ```c
+    for (int i = tid; i < C; i += blockDim.x) {
+        // do work!
+    }
+    ```
+
+- now when thinking about doing that, we usually have two paths we can take: warp-per-row or block-per-row. what is the difference?
+
+- for the warp-per-row approach we can have at most 32 threads in a block... this is a requirement to use warp-level primitives like `__shfl_down_sync` and `__shfl_sync` to exchange data between threads within the same warp.
+
+- those operations are done at the register level, which means they're super efficient... even more efficient than going through shared memory.
+
+- turns out that when we're dealing with small rows (~ 768 - 2048 elements), warp-per-row tends to outperform block-per-row, because it avoids the syncrhonization overhead.
+
+- if we need more than 32 threads in a row we need to go for block-per-row. we can have up to 1024 threads per block, which is the cuda limit...
+
+- as we already saw, when using this method we can no longer rely entirely on warp level primitives, so we must use shared memory to share state between threads. 
+
+- this has some overhead, since now our program needs to make use of __syncthreads() to ensure that certain computations wait for all threads in the block before moving forward.
+
+- this time the code is a bit long for the post, so here's the [block-per-row layernorm solution](books/cuda_llms/6_optim/layernorm/2_blockperrow.cu).
+
+- for this kernel we use the block-per-row approach to calculate both the mean and the reciprocal of the standard deviation.
+
+- once we have those we normalize the target input matrix using mean and rstd. this is the sequence of kernel calls.
+
+    ```c
+    row_mean<<<blocksPerGrid, threadsPerBlock>>>(output_mean, input, N, C);
+    row_rstd<<<blocksPerGrid, threadsPerBlock>>>(output_rstd, output_mean, input, N, C);
+    layernorm<<<grid, threads>>>(output, output_mean, output_rstd, input, weight, bias, N, C);
+    ```
+
+    ![Warp or block per row?](images/warp-or-block-per-row.png)
+
+- alright... let's leave it here for today. tomorrow we'll keep optimizing layernorm with the warp-per-row approach. stay around!
+
