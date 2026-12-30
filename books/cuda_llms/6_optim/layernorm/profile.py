@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile and compare the naive and block-per-row layernorm kernels with Nsight Compute."""
+"""Compile and compare the naive, block-per-row, and warp-per-row layernorm kernels with Nsight Compute."""
 
 import csv
 import os
@@ -81,5 +81,7 @@ if __name__ == "__main__":
         naive = summarize("Naive LayerNorm (one thread per row)", profile("1_naive"))
         print()
         summarize("Block-per-Row LayerNorm (warp-level reductions)", profile("2_blockperrow"), naive)
+        print()
+        summarize("Warp-per-Row LayerNorm (single kernel)", profile("3_warpperrow"), naive)
     except subprocess.CalledProcessError as error:
         raise SystemExit(error.stdout or str(error)) from None

@@ -68,6 +68,7 @@
 | [Day 60](#day-60) | cuda softmax with warp shuffles and float4 loads and stores, benchmarking against cudnn, and memory bandwidth limits |
 | [Day 61](#day-61) | layernorm vs batchnorm, naive cuda layernorm with one thread per row, and uncoalesced memory access |
 | [Day 62](#day-62) | block-per-row layernorm in cuda, warp shuffles, and shared memory reductions across warps |
+| [Day 63](#day-63) | warp-per-row layernorm in cuda, multiple warps per block, sm occupancy, and broadcasting sums with `__shfl_sync` |
 
 </details>
 <!-- day-index:end -->
@@ -3827,7 +3828,7 @@
 
 - now when thinking about doing that, we usually have two paths we can take: warp-per-row or block-per-row. what is the difference?
 
-- for the warp-per-row approach we can have at most 32 threads in a block... this is a requirement to use warp-level primitives like `__shfl_down_sync` and `__shfl_sync` to exchange data between threads within the same warp.
+- for the warp-per-row approach we use 32 threads per row... this lets us use warp-level primitives like `__shfl_down_sync` and `__shfl_sync` to exchange data between threads within the same warp.
 
 - those operations are done at the register level, which means they're super efficient... even more efficient than going through shared memory.
 
@@ -3855,3 +3856,114 @@
 
 - alright... let's leave it here for today. tomorrow we'll keep optimizing layernorm with the warp-per-row approach. stay around!
 
+### Day 63
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- let's now shift our attention to the warp-per-row version of layernorm.
+
+- yesterday when we spoke about the warp-per-row version, do you remember we mentioned we're constrained to 32 threads per row?
+
+- this is true, but here's the thing... we are not forced to only have one warp per block :)
+
+- wait what?
+
+- ok, let me explain... our unit of indivisible work is the warp. as long as we're in warp world, we can use our magical `__shfl_down_sync` and all that good stuff...
+
+- so... the trick boils down to doing some thread index arithmetic so each warp handles individual rows. this way we can have multiple warps per block...
+
+- ok, ok, ok... but how does this even help? at the end of the day we still have one warp per row, right? why would putting more warps in a block help us here?
+
+- the devil is in the details my friend... in a perfect world you could run all the blocks you want, and life would be good!
+
+- but... gpus have limits on resident warps and blocks per SM.
+
+- for instance, my rtx 5090 has 170 SMs, and each of those can hold a maximum of 24 blocks and 48 warps at a time.
+
+- to understand what this means, let's do some simple math... 
+
+- how many warps can we fit? (assuming not other limits)
+
+    ```text
+    1 warp per block
+    24 blocks x 1 warp = 24 warps
+    24 / 48 = 50% occupancy
+
+    2 warps per block
+    24 blocks x 2 warps = 48 warps
+    48 / 48 = 100% occupancy
+    ```
+
+- see the problem? with one warp per block, we hit the 24 block limit while half the warp slots are still empty... :(
+
+- because the way those limits for the SM work is that whatever resource you ran out first this is "the limit" :)
+
+- now... with two warps per block, we can fit twice as many rows on the same SM... because those 24 blocks now have 48 warps doing work.
+
+- why does that help? clearly the scheduler has more chances to find another warp that is ready to run, so this might help with hidding latency, but we still need to profile to be sure...
+
+- ok... with that out of the way let's have a look at the code.
+
+    ```c
+    __global__ void layernorm(
+        float* __restrict__ output,
+        float* __restrict__ output_mean,
+        float* __restrict__ output_rstd,
+        const float* __restrict__ input,
+        const float* __restrict__ weight,
+        const float* __restrict__ bias,
+        int N, int C
+    ) {
+        const int lane_id = threadIdx.x % WARP_SIZE;
+        const int warp_id = threadIdx.x / WARP_SIZE;
+        const int num_warps = blockDim.x / WARP_SIZE;
+        
+        int row = blockIdx.x * num_warps + warp_id;
+        float eps = 1e-5f;
+        if (row < N) {
+            const float* input_row = input + row * C;
+            float* output_row = output + row * C;
+
+            // mean calculation
+            float sum = 0.0f;
+            for (int col = lane_id; col < C; col += WARP_SIZE) {
+                sum += input_row[col];
+            }
+            sum = warp_reduce_sum(sum);
+            float mean = __shfl_sync(0xffffffff, sum, 0) / C;
+
+            // variance calculation
+            float sq_sum = 0.0f;
+            for (int col = lane_id; col < C; col += WARP_SIZE) {
+                float diff = input_row[col] - mean;
+                sq_sum += diff * diff;
+            }
+            sq_sum = warp_reduce_sum(sq_sum);
+            float var = __shfl_sync(0xffffffff, sq_sum, 0) / C;
+
+            // normalization
+            float rstd = rsqrtf(var + eps);
+            for (int col = lane_id; col < C; col += WARP_SIZE) {
+                float norm = (input_row[col] - mean) * rstd;
+                output_row[col] = norm * weight[col] + bias[col];
+            }
+
+            if (lane_id == 0) {
+                output_mean[row] = mean;
+                output_rstd[row] = rstd;
+            }
+        }
+    }
+    ```
+
+- two things in this code are worth explaining. the first is how we calculate the `row`, and the other is `__shfl_sync`. the rest we have already seen in our series so far...
+
+- for both i'm leaving images below. again, it's easier to explain this in a visual way...
+
+- ah almost forgot... yesterday we needed three kernel launches, this time we pack everything into a single kernel, which is nice!
+
+    ![one block for four rows](images/one-block-four-rows.png)
+
+    ![__shfl_sync](images/__shfl_sync.png)
+
+- alright... let's leave it here for today. tomorrow we'll compare the profile results for all the layernorm optimizations we've tried so far. stay around!
