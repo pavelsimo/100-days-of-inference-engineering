@@ -3878,7 +3878,7 @@
 
 - but... gpus have limits on resident warps and blocks per SM.
 
-- for instance, my rtx 5090 has 170 SMs, and each of those can hold a maximum of 24 blocks and 48 warps at a time.
+- for instance, my rtx 5090 has 170 SMs, and each SM can hold a maximum of 24 blocks and 48 warps at a time.
 
 - to understand what this means, let's do some simple math... 
 
@@ -3900,7 +3900,7 @@
 
 - now... with two warps per block, we can fit twice as many rows on the same SM... because those 24 blocks now have 48 warps doing work.
 
-- why does that help? clearly the scheduler has more chances to find another warp that is ready to run, so this might help with hidding latency, but we still need to profile to be sure...
+- why does that help? clearly the scheduler has more chances to find another warp that is ready to run, so this might help with hiding latency, but we still need to profile to be sure...
 
 - ok... with that out of the way let's have a look at the code.
 
@@ -3956,7 +3956,7 @@
     }
     ```
 
-- two things in this code are worth explaining. the first is how we calculate the `row`, and the other is `__shfl_sync`. the rest we have already seen in our series so far...
+- two things in this code are worth explaining. the first is how we calculate the current `row`, and the other is `__shfl_sync`. the rest we have already seen in our series so far...
 
 - for both i'm leaving images below. again, it's easier to explain this in a visual way...
 
