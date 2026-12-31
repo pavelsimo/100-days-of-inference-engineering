@@ -69,6 +69,7 @@
 | [Day 61](#day-61) | layernorm vs batchnorm, naive cuda layernorm with one thread per row, and uncoalesced memory access |
 | [Day 62](#day-62) | block-per-row layernorm in cuda, warp shuffles, and shared memory reductions across warps |
 | [Day 63](#day-63) | warp-per-row layernorm in cuda, multiple warps per block, sm occupancy, and broadcasting sums with `__shfl_sync` |
+| [Day 64](#day-64) | profiling three cuda layernorm kernels with nsight compute, sm occupancy, and dram bandwidth limits |
 
 </details>
 <!-- day-index:end -->
@@ -3967,3 +3968,25 @@
     ![__shfl_sync](images/__shfl_sync.png)
 
 - alright... let's leave it here for today. tomorrow we'll compare the profile results for all the layernorm optimizations we've tried so far. stay around!
+
+### Day 64
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- ok... so we already saw three versions of layernorm: naive, block-per-row (three kernels), warp-per-row.
+
+- i ran ncu on my 5090, numbers below...
+
+    ![Layernorm kernel comparison](images/layernorm-kernel-comparison.png)
+
+- the biggest jump comes from moving away from the naive version. both optimizations give us a little over 2x speedup...
+
+- note how occupancy goes from 8.3% in the naive version to almost 90% for both other solutions. we're not keeping those SMs busy in the naive one.
+
+- there is not too much difference between the durations of the block-per-row and warp-per-row versions. both versions are hitting around 86% of peak DRAM bandwidth. looks like we're memory bound again, just like in gemv...
+
+- what would it take to improve from here? one weakness of our warp-per-row kernel is that we read the same input row three times. once for the mean, once for the variance and once for normalization. if we read a "tile" of memory with several rows, our threads can speed up the work...
+
+- i'll leave it as an exercise for the motivated reader. take the warp-per-row version and try that, see how much the runtime improves :)
+
+- last day of the year guys... thank you all for reading my posts and for all the support throughout 2026! next year will be awesome... stay around!!
