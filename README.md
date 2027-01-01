@@ -70,6 +70,7 @@
 | [Day 62](#day-62) | block-per-row layernorm in cuda, warp shuffles, and shared memory reductions across warps |
 | [Day 63](#day-63) | warp-per-row layernorm in cuda, multiple warps per block, sm occupancy, and broadcasting sums with `__shfl_sync` |
 | [Day 64](#day-64) | profiling three cuda layernorm kernels with nsight compute, sm occupancy, and dram bandwidth limits |
+| [Day 65](#day-65) | top-k routing in moe, a single-threaded cuda kernel, and repeated scans for the highest remaining score |
 
 </details>
 <!-- day-index:end -->
@@ -3990,3 +3991,71 @@
 - i'll leave it as an exercise for the motivated reader. take the warp-per-row version and try that, see how much the runtime improves :)
 
 - last day of the year guys... thank you all for reading my posts and for all the support throughout 2026! next year will be awesome... stay around!!
+
+### Day 65
+
+- today we continue with chapter 6 of cuda for llms: "optimizing our transformer kernels".
+
+- let's focus on another fundamental operation: top-k.
+
+- top-k is a key operation for moe. once our neural network passes through the gating network it needs to select the k experts with the highest scores, so top-k to the rescue...
+
+- ok... let's start with the [naive solution](books/cuda_llms/6_optim/topk/1_naive.cu):
+
+    ```c
+    __global__ void topk(
+        const float* __restrict__ scores,
+        float* __restrict__ values,
+        int* __restrict__ indices,
+        bool* __restrict__ selected,
+        int N, int K
+    ) {
+        if (blockIdx.x != 0 || threadIdx.x != 0) {
+            return;
+        }
+        
+        for (int k = 0; k < K; ++k) {
+            float max_val = -INFINITY;
+            int max_idx = -1;
+
+            for (int i = 0; i < N; ++i) {
+                if (!selected[i] && scores[i] > max_val) {
+                    max_val = scores[i];
+                    max_idx = i;
+                }
+            }
+
+            if (max_idx >= 0) {
+                selected[max_idx] = true;
+                values[k] = max_val;
+                indices[k] = max_idx;
+            }
+        }
+    }
+    ```
+
+- first, this is what i called a "fake" kernel, a sequencial (cpu) algorithm disguised as a parallel kernel :)
+
+- this kernel is launched as follows: 
+
+    ```c
+    topk<<<1, 1>>>(scores, values, indices, selected, N, K);
+    ```
+
+- here `<<<1, 1>>>` means one block and one thread... technically we don't need the check for this launch. it's just insurance in case "someone" launches more blocks or threads by mistake. that way only thread 0 in block 0 does the work.
+
+- so we loop `K` times, remember top-k? 
+
+- and for each loop we find the maximum value that has not been selected yet.
+
+- if we find "something" we store both its value and index in the arrays values and indices, and mark that index as selected so it cannot be reused.
+
+- not too hard to see this is as "naive" as it gets... complexity O(K x N), sequential "fake" kernel, etc...
+
+- it's important to note that top-k is not a trivial operation to parallelize, we will see why as we progress with the optimizations.
+
+    ![Naive top-k](images/top-k-naive.png)
+
+- alright... let's leave it here for today. tomorrow we'll put more than one thread to work on top-k :) stay around!
+
+
